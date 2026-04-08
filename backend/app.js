@@ -19,6 +19,7 @@ app.use('/api/ordens-servico',require('./routes/ordens.Routes'));
 app.use('/api/produtos',      require('./routes/produto.Routes'));
 app.use('/api/vendas',        require('./routes/venda.Routes'));
 app.use('/api/dashboard',     require('./routes/dashboard.Routes'));
+app.use('/api/estoque',        require('./routes/estoque.Routes'));
 
 // ── Rota raiz → login ─────────────────────────────────────────
 app.get('/', (req, res) => {

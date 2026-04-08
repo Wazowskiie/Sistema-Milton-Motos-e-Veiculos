@@ -1,9 +1,19 @@
-const express = require('express');
-const router = express.Router();
+const express          = require('express');
+const router           = express.Router();
+const auth             = require('../middleware/auth.middleware');
+const estoqueController = require('../controllers/estoque.Controller');
 
-const estoqueController = require('../controllers/estoque-avancado.controller');
+// Alertas
+router.get('/alertas/baixo',            auth, estoqueController.getProdutosBaixo);
 
-router.post('/adicionar', estoqueController.adicionar);
-router.post('/remover', estoqueController.remover);
+// Movimentações
+router.post('/entrada',                 auth, estoqueController.registrarEntrada);
+router.post('/saida',                   auth, estoqueController.registrarSaida);
+router.post('/ajuste',                  auth, estoqueController.ajustarEstoque);
+router.post('/devolucao',               auth, estoqueController.registrarDevolucao);
+
+// Consultas por produto
+router.get('/:produtoId/saldo',         auth, estoqueController.getSaldo);
+router.get('/:produtoId/historico',     auth, estoqueController.getHistorico);
 
 module.exports = router;
