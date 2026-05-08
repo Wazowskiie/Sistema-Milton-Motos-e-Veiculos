@@ -265,7 +265,6 @@
     <div class="header-inner">
       <div class="brand">
         <div class="logo" aria-hidden="true">
-          <!-- ícone simples em SVG -->
           <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M5 17h14l-1 3H6l-1-3Zm13.5-4c.83 0 1.5.67 1.5 1.5S19.33 16 18.5 16 17 15.33 17 14.5s.67-1.5 1.5-1.5ZM5.5 13c.83 0 1.5.67 1.5 1.5S6.33 16 5.5 16 4 15.33 4 14.5 4.67 13 5.5 13ZM3 6h9l3 3h6v5H3V6Z"/></svg>
         </div>
         <span class="brand-title">Milton Motos e Peças</span>
@@ -277,10 +276,9 @@
         <a href="vendas.html">Vendas</a>
         <a href="estoque.html">estoque</a>
         <a href="/cadastro-barcode.html">Cadastrar</a>
-        <button class="btn btn-ghost" title="Sair" aria-label="Sair">
-          <!-- ícone logout -->
+        <button id="btnLogout" class="btn btn-ghost" title="Sair" aria-label="Sair">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 13v-2H7V8l-5 4 5 4v-3h9Z"/><path d="M20 3h-8v2h8v14h-8v2h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z"/></svg>
-          <button id="btnLogout">Sair</button>
+          Sair
         </button>
       </nav>
     </div>
@@ -323,19 +321,16 @@
       <aside class="card" aria-label="Atalhos rápidos">
         <h2 style="margin:6px 0 14px; font-size:18px">Ações rápidas</h2>
         <div class="acoes-rapidas">
-  <button class="acao-btn primary" id="btnAddPeca">
-    ➕ Adicionar peça
-  </button>
-
-  <button class="acao-btn light" id="btnEntrada">
-    ⬆️ Registrar entrada
-  </button>
-
-  <button class="acao-btn primary" id="btnSaida">
-    ⬇️ Registrar saída
-  </button>
-</div>
-      
+          <button class="acao-btn primary" id="btnAddPeca">
+            ➕ Adicionar peça
+          </button>
+          <button class="acao-btn light" id="btnEntrada">
+            ⬆️ Registrar entrada
+          </button>
+          <button class="acao-btn primary" id="btnSaida">
+            ⬇️ Registrar saída
+          </button>
+        </div>
       </aside>
     </section>
 
@@ -365,12 +360,10 @@
               <th style="text-align:right">Ações</th>
             </tr>
           </thead>
-          <tbody id="tbody-pecas">
-            <tbody id="produtosTableBody">
+          <tbody id="produtosTableBody">
             <tr>
-            <td colspan="8" class="loading">🔄 Carregando produtos...</td>
+              <td colspan="7" style="text-align:center;color:var(--muted);padding:20px">🔄 Carregando produtos...</td>
             </tr>
-            </tbody>
           </tbody>
         </table>
       </div>
@@ -381,134 +374,130 @@
 </div>
 
 <script>
-const token = localStorage.getItem('token');
+  const token = localStorage.getItem('token');
+  const usuarioRaw = localStorage.getItem('usuario');
+  let usuario = null;
 
-
-const usuario = (() => { try { return JSON.parse(localStorage.getItem('usuario') || 'null'); } catch(e) { return null; } })();
-
-if (!token || !usuario) {
-  window.location.href = 'login-cadastro.html';
-}
-
-const headers = {
-  Authorization: 'Bearer ' + token,
-  'Content-Type': 'application/json'
-};
-
-document.getElementById('nomeUsuario').textContent = usuario?.nome || '';
-document.getElementById('ano').textContent = new Date().getFullYear();
-
-async function carregarPecas() {
   try {
-    const res = await fetch('/api/produtos', { headers });
-
-    if (!res.ok) {
-      console.error('Erro na API:', res.status);
-      return;
-    }
-
-    const produtos = await res.json();
-    const tbody = document.getElementById('produtosTableBody');
-    tbody.innerHTML = '';
-    let totalEstoque = 0;
-
-    produtos.forEach(p => {
-      const estoque = Number(p.estoque || 0);
-      totalEstoque += estoque;
-      let status = 'Esgotado';
-      if (estoque > 20) status = 'Disponível';
-      else if (estoque > 0) status = 'Baixo';
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${p.codigo || '-'}</td>
-        <td>${p.nome}</td>
-        <td>${p.tipo || '-'}</td>
-        <td>R$ ${Number(p.preco || 0).toFixed(2)}</td>
-        <td>${estoque}</td>
-        <td>${status}</td>
-        <td style="text-align:right">
-          <button onclick="editarProduto('${p._id}')" style="font-size:14px">✏️</button>
-          <button onclick="excluirProduto('${p._id}')" style="font-size:14px">🗑️</button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
-
-    document.getElementById('pecasEstoque').textContent = totalEstoque;
-
-  } catch (e) {
-    console.error('Falha ao carregar peças:', e);
+    usuario = usuarioRaw ? JSON.parse(usuarioRaw) : null;
+  } catch(e) {
+    usuario = null;
   }
-}
 
-async function carregarVendasMes() {
-  try {
-    const res = await fetch('/api/vendas', { headers });
-    if (!res.ok) return;
-    const vendas = await res.json();
-    if (!Array.isArray(vendas)) return;
-    const agora = new Date();
-    let total = 0;
-    vendas.forEach(v => {
-      const data = new Date(v.createdAt);
-      if (data.getMonth() === agora.getMonth() && data.getFullYear() === agora.getFullYear()) {
-        total += Number(v.total || v.valor || 0);
-      }
-    });
-    document.getElementById('vendasMes').textContent = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  } catch (e) { console.error(e); }
-}
+  if (!token || !usuario) {
+    window.location.href = 'login-cadastro.html';
+    throw new Error('Não autenticado');
+  }
 
-async function carregarMediaDiasEstoque() {
-  try {
-    const res = await fetch('/api/produtos', { headers });
-    if (!res.ok) return;
-    const produtos = await res.json();
-    const hoje = new Date();
-    let soma = 0, qtd = 0;
-    produtos.forEach(p => {
-      if (p.createdAt || p.criadoEm) {
-        soma += Math.floor((hoje - new Date(p.createdAt || p.criadoEm)) / 86400000);
-        qtd++;
-      }
-    });
-    document.getElementById('mediaDias').textContent = (qtd ? Math.round(soma / qtd) : 0) + ' dias';
-  } catch (e) { console.error(e); }
-}
+  const headers = {
+    Authorization: 'Bearer ' + token,
+    'Content-Type': 'application/json'
+  };
 
-async function carregarAvaliacoesPendentes() {
-  try {
-    const res = await fetch('/api/avaliacoes/pendentes', { headers });
-    if (!res.ok) return;
-    const dados = await res.json();
-    document.getElementById('avaliacoesPendentes').textContent = dados.total || 0;
-  } catch (e) { console.error(e); }
-}
+  document.getElementById('nomeUsuario').textContent = usuario?.nome || '';
+  document.getElementById('ano').textContent = new Date().getFullYear();
 
-window.editarProduto = async (id) => {
-  const nome = prompt('Novo nome:');
-  const preco = prompt('Novo preço:');
-  if (!nome || !preco) return;
-  await fetch('/api/produtos/' + id, { method: 'PUT', headers, body: JSON.stringify({ nome, preco }) });
+  async function carregarPecas() {
+    try {
+      const res = await fetch('/api/produtos', { headers });
+      if (!res.ok) { console.error('Erro na API:', res.status); return; }
+      const produtos = await res.json();
+      const tbody = document.getElementById('produtosTableBody');
+      tbody.innerHTML = '';
+      let totalEstoque = 0;
+      produtos.forEach(p => {
+        const estoque = Number(p.estoque || 0);
+        totalEstoque += estoque;
+        let status = 'Esgotado';
+        if (estoque > 20) status = 'Disponível';
+        else if (estoque > 0) status = 'Baixo';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${p.codigo || '-'}</td>
+          <td>${p.nome}</td>
+          <td>${p.tipo || '-'}</td>
+          <td>R$ ${Number(p.preco || 0).toFixed(2)}</td>
+          <td>${estoque}</td>
+          <td>${status}</td>
+          <td style="text-align:right">
+            <button onclick="editarProduto('${p._id}')" style="font-size:14px">✏️</button>
+            <button onclick="excluirProduto('${p._id}')" style="font-size:14px">🗑️</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+      document.getElementById('pecasEstoque').textContent = totalEstoque;
+    } catch (e) { console.error('Falha ao carregar peças:', e); }
+  }
+
+  async function carregarVendasMes() {
+    try {
+      const res = await fetch('/api/vendas', { headers });
+      if (!res.ok) return;
+      const vendas = await res.json();
+      if (!Array.isArray(vendas)) return;
+      const agora = new Date();
+      let total = 0;
+      vendas.forEach(v => {
+        const data = new Date(v.createdAt);
+        if (data.getMonth() === agora.getMonth() && data.getFullYear() === agora.getFullYear()) {
+          total += Number(v.total || v.valor || 0);
+        }
+      });
+      document.getElementById('vendasMes').textContent = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    } catch (e) { console.error(e); }
+  }
+
+  async function carregarMediaDiasEstoque() {
+    try {
+      const res = await fetch('/api/produtos', { headers });
+      if (!res.ok) return;
+      const produtos = await res.json();
+      const hoje = new Date();
+      let soma = 0, qtd = 0;
+      produtos.forEach(p => {
+        if (p.createdAt || p.criadoEm) {
+          soma += Math.floor((hoje - new Date(p.createdAt || p.criadoEm)) / 86400000);
+          qtd++;
+        }
+      });
+      document.getElementById('mediaDias').textContent = (qtd ? Math.round(soma / qtd) : 0) + ' dias';
+    } catch (e) { console.error(e); }
+  }
+
+  async function carregarAvaliacoesPendentes() {
+    try {
+      const res = await fetch('/api/avaliacoes/pendentes', { headers });
+      if (!res.ok) return;
+      const dados = await res.json();
+      document.getElementById('avaliacoesPendentes').textContent = dados.total || 0;
+    } catch (e) { console.error(e); }
+  }
+
+  window.editarProduto = async (id) => {
+    const nome = prompt('Novo nome:');
+    const preco = prompt('Novo preço:');
+    if (!nome || !preco) return;
+    await fetch('/api/produtos/' + id, { method: 'PUT', headers, body: JSON.stringify({ nome, preco }) });
+    carregarPecas();
+  };
+
+  window.excluirProduto = async (id) => {
+    if (!confirm('Excluir peça?')) return;
+    await fetch('/api/produtos/' + id, { method: 'DELETE', headers });
+    carregarPecas();
+  };
+
+  document.getElementById('btnAddPeca')?.addEventListener('click', () => window.location.href = 'cadastro-peca.html');
+  document.getElementById('btnEntrada')?.addEventListener('click', () => window.location.href = 'estoque.html');
+  document.getElementById('btnSaida')?.addEventListener('click', () => window.location.href = 'estoque.html');
+  document.getElementById('atualizar')?.addEventListener('click', carregarPecas);
+  document.getElementById('btnLogout')?.addEventListener('click', () => { localStorage.clear(); location.href = 'login-cadastro.html'; });
+
   carregarPecas();
-};
-
-window.excluirProduto = async (id) => {
-  if (!confirm('Excluir peça?')) return;
-  await fetch('/api/produtos/' + id, { method: 'DELETE', headers });
-  carregarPecas();
-};
-
-document.getElementById('btnAddPeca')?.addEventListener('click', () => window.location.href = 'cadastro-peca.html');
-document.getElementById('btnEntrada')?.addEventListener('click', () => window.location.href = 'estoque.html');
-document.getElementById('btnSaida')?.addEventListener('click', () => window.location.href = 'estoque.html');
-document.getElementById('atualizar')?.addEventListener('click', carregarPecas);
-document.getElementById('btnLogout')?.addEventListener('click', () => { localStorage.clear(); location.href = 'login-cadastro.html'; });
-
-carregarPecas();
-carregarVendasMes();
-carregarMediaDiasEstoque();
-carregarAvaliacoesPendentes();
+  carregarVendasMes();
+  carregarMediaDiasEstoque();
+  carregarAvaliacoesPendentes();
 </script>
 </body>
 </html>
