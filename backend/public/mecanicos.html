@@ -2,51 +2,549 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <title>Mecânicos</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mecânicos — Milton Motos</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    body{margin:0;font-family:Inter;background:#0f172a;color:#fff}
-    .container{max-width:900px;margin:40px auto;padding:20px}
-    h1{margin-bottom:20px}
-    input,button{
-      padding:10px;border-radius:8px;border:none;font-size:14px
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #0b1220;
+      --border: rgba(255,255,255,.07);
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --blue: #0D47A1;
+      --blue-light: #2563eb;
+      --red: #C62828;
+      --ok: #16a34a;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+      --shadow: 0 8px 24px rgba(0,0,0,.35);
     }
-    input{width:100%;margin-bottom:10px}
-    button{cursor:pointer;background:#2563eb;color:#fff}
-    table{width:100%;margin-top:20px;border-collapse:collapse}
-    th,td{padding:12px;border-bottom:1px solid #334155}
-    td:last-child{text-align:right}
-    .ghost{background:none;color:#93c5fd}
-    .danger{color:#f87171}
+
+    * { box-sizing: border-box; margin: 0; padding: 0 }
+    body {
+      font-family: Inter, system-ui, sans-serif;
+      background: radial-gradient(900px 500px at 80% -5%, rgba(13,71,161,.2), transparent 50%),
+                  radial-gradient(700px 400px at -5% 30%, rgba(198,40,40,.18), transparent 50%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none }
+
+    /* ── HEADER ── */
+    .header {
+      position: sticky; top: 0; z-index: 50;
+      background: linear-gradient(180deg, rgba(17,24,39,.92), rgba(17,24,39,.75));
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1100px; margin: 0 auto;
+      display: flex; align-items: center; gap: 12px;
+      padding: 13px 20px;
+    }
+    .back-btn {
+      display: flex; align-items: center; gap: 6px;
+      color: var(--muted); font-size: 13px; font-weight: 500;
+      padding: 7px 12px; border-radius: 9px;
+      transition: .2s;
+    }
+    .back-btn:hover { background: rgba(255,255,255,.06); color: var(--text) }
+    .page-title {
+      font-size: 16px; font-weight: 700; letter-spacing: .2px;
+    }
+    .header-spacer { flex: 1 }
+
+    /* ── LAYOUT ── */
+    .container {
+      max-width: 1100px; margin: 0 auto;
+      padding: 28px 20px;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+    @media (max-width: 800px) {
+      .container { grid-template-columns: 1fr }
+    }
+
+    /* ── CARD ── */
+    .card {
+      background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.01));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .card-header h2 { font-size: 15px; font-weight: 700 }
+    .card-body { padding: 18px 20px }
+
+    /* ── FORM ── */
+    .form-group { margin-bottom: 12px }
+    .form-label {
+      display: block; font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .07em;
+      color: var(--muted); margin-bottom: 6px;
+    }
+    .form-input {
+      width: 100%; padding: 10px 13px;
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 10px;
+      color: var(--text); font-size: 14px; font-family: inherit;
+      outline: none; transition: border-color .2s, box-shadow .2s;
+    }
+    .form-input:focus {
+      border-color: rgba(37,99,235,.6);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.15);
+    }
+    .form-input::placeholder { color: var(--muted) }
+
+    .toggle-group {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 13px;
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 10px;
+    }
+    .toggle-label { font-size: 13px; color: var(--text) }
+    .toggle {
+      position: relative; width: 40px; height: 22px; cursor: pointer;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0 }
+    .toggle-track {
+      position: absolute; inset: 0;
+      background: rgba(255,255,255,.12); border-radius: 99px;
+      transition: .25s;
+    }
+    .toggle input:checked + .toggle-track { background: var(--ok) }
+    .toggle-thumb {
+      position: absolute; top: 3px; left: 3px;
+      width: 16px; height: 16px;
+      background: #fff; border-radius: 50%;
+      transition: .25s;
+    }
+    .toggle input:checked ~ .toggle-thumb { transform: translateX(18px) }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 10px 16px; border-radius: 10px;
+      border: none; cursor: pointer; font: 600 13px Inter;
+      transition: .2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--blue-light), #1d4ed8);
+      color: #fff; width: 100%; justify-content: center;
+    }
+    .btn-primary:hover { filter: brightness(1.08) }
+    .btn-sm {
+      padding: 6px 10px; font-size: 12px; border-radius: 8px;
+    }
+    .btn-ghost { background: rgba(255,255,255,.06); color: var(--text) }
+    .btn-ghost:hover { background: rgba(255,255,255,.1) }
+    .btn-danger { background: rgba(239,68,68,.12); color: var(--danger) }
+    .btn-danger:hover { background: rgba(239,68,68,.2) }
+
+    /* ── TABELA ── */
+    .table-wrap {
+      overflow: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+    table {
+      width: 100%; border-collapse: collapse;
+      min-width: 600px;
+      background: rgba(255,255,255,.015);
+    }
+    thead th {
+      position: sticky; top: 0;
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      text-align: left; padding: 11px 14px;
+      font-size: 11px; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--muted);
+    }
+    tbody td { padding: 13px 14px; border-top: 1px solid var(--border); font-size: 14px }
+    tbody tr:hover { background: rgba(255,255,255,.025) }
+    td:last-child { text-align: right }
+
+    /* ── BADGE ── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 99px;
+      font-size: 11px; font-weight: 600;
+    }
+    .badge-ok { background: rgba(22,163,74,.15); color: #4ade80; border: 1px solid rgba(22,163,74,.25) }
+    .badge-off { background: rgba(100,116,139,.12); color: var(--muted); border: 1px solid rgba(100,116,139,.2) }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+
+    /* ── EMPTY ── */
+    .empty {
+      text-align: center; padding: 40px 20px;
+      color: var(--muted); font-size: 14px;
+    }
+
+    /* ── MODAL ── */
+    .modal-bg {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,.6); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-bg.open { display: flex }
+    .modal {
+      background: #111827; border: 1px solid var(--border);
+      border-radius: 18px; padding: 24px; width: 100%; max-width: 420px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    }
+    .modal h3 { font-size: 16px; margin-bottom: 18px }
+    .modal-footer { display: flex; gap: 8px; margin-top: 18px; justify-content: flex-end }
+
+    /* ── DETAIL PANEL ── */
+    .detail-panel {
+      display: none;
+      background: linear-gradient(160deg, rgba(255,255,255,.04), rgba(255,255,255,.01));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .detail-panel.open { display: block }
+
+    .stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px }
+    .stat-box {
+      background: rgba(255,255,255,.04); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
+    }
+    .stat-box .s-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em }
+    .stat-box .s-val { font-size: 22px; font-weight: 700; margin-top: 4px }
+
+    .mini-list { display: flex; flex-direction: column; gap: 8px }
+    .mini-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 13px; background: rgba(255,255,255,.03);
+      border: 1px solid var(--border); border-radius: 10px; font-size: 13px;
+    }
+    .mini-item .mi-title { font-weight: 500 }
+    .mini-item .mi-sub { font-size: 11px; color: var(--muted); margin-top: 2px }
   </style>
 </head>
 <body>
 
+<!-- HEADER -->
+<header class="header">
+  <div class="header-inner">
+    <a href="/dashboard.html" class="back-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+      Voltar
+    </a>
+    <span class="page-title">🧰 Mecânicos</span>
+  </div>
+</header>
+
+<!-- LAYOUT -->
 <div class="container">
-  <h1>🧰 Mecânicos</h1>
 
-  <form id="formMecanico">
-    <input id="nome" placeholder="Nome do mecânico" required>
-    <input id="telefone" placeholder="Telefone">
-    <input id="especialidade" placeholder="Especialidade">
-    <button>Salvar mecânico</button>
-  </form>
+  <!-- COLUNA ESQUERDA: FORMULÁRIO -->
+  <div>
+    <div class="card">
+      <div class="card-header">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="#2563eb"><path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v2h20v-2c0-3.3-6.7-5-10-5z"/></svg>
+        <h2 id="formTitle">Novo Mecânico</h2>
+      </div>
+      <div class="card-body">
+        <form id="formMecanico">
+          <input type="hidden" id="editId">
 
-  <table>
-    <thead>
-      <tr>
-        <th>Nome</th>
-        <th>Telefone</th>
-        <th>Especialidade</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody id="lista"></tbody>
-  </table>
+          <div class="form-group">
+            <label class="form-label">Nome completo</label>
+            <input id="nome" class="form-input" placeholder="Ex: João da Silva" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Telefone</label>
+            <input id="telefone" class="form-input" placeholder="(85) 9 9999-9999">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Especialidade</label>
+            <input id="especialidade" class="form-input" placeholder="Ex: Motor, Elétrica, Freios...">
+          </div>
+          <div class="form-group">
+            <div class="toggle-group">
+              <span class="toggle-label">Mecânico ativo</span>
+              <label class="toggle">
+                <input type="checkbox" id="ativo" checked>
+                <span class="toggle-track"></span>
+                <span class="toggle-thumb"></span>
+              </label>
+            </div>
+          </div>
 
-  <a href="/dashboard.html">← Voltar</a>
+          <button type="submit" class="btn btn-primary" style="margin-top:6px">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+            <span id="btnLabel">Salvar mecânico</span>
+          </button>
+
+          <button type="button" id="btnCancelarEdicao" class="btn btn-ghost" style="width:100%;margin-top:8px;display:none;justify-content:center">
+            Cancelar edição
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- COLUNA DIREITA: LISTA + DETALHE -->
+  <div style="display:flex;flex-direction:column;gap:16px">
+
+    <!-- TABELA -->
+    <div class="card">
+      <div class="card-header" style="justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:10px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="#2563eb"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+          <h2>Lista de mecânicos</h2>
+        </div>
+        <span id="contadorBadge" style="font-size:12px;color:var(--muted)">0 cadastrados</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Especialidade</th>
+              <th>Telefone</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="lista"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PAINEL DE DETALHE -->
+    <div class="detail-panel card" id="detalhePanel">
+      <div class="card-header" style="justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:10px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="#f59e0b"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+          <h2 id="detalheNome">—</h2>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="fecharDetalhe()">✕ Fechar</button>
+      </div>
+      <div class="card-body">
+        <div class="stat-row">
+          <div class="stat-box">
+            <div class="s-label">Ordens de serviço</div>
+            <div class="s-val" id="detalheOS">—</div>
+          </div>
+          <div class="stat-box">
+            <div class="s-label">Avaliação média</div>
+            <div class="s-val" id="detalheAvg">—</div>
+          </div>
+        </div>
+
+        <p style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600;margin-bottom:10px">Últimas ordens</p>
+        <div class="mini-list" id="detalheOsList">
+          <div class="empty">Nenhuma ordem encontrada</div>
+        </div>
+
+        <p style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600;margin:16px 0 10px">Avaliações recentes</p>
+        <div class="mini-list" id="detalheAvalList">
+          <div class="empty">Nenhuma avaliação encontrada</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MODAL EXCLUIR -->
+<div class="modal-bg" id="modalExcluir">
+  <div class="modal">
+    <h3>🗑️ Excluir mecânico?</h3>
+    <p style="color:var(--muted);font-size:14px">Esta ação não pode ser desfeita. O mecânico será removido permanentemente.</p>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="fecharModal()">Cancelar</button>
+      <button class="btn btn-danger btn-sm" id="btnConfirmarExcluir" style="padding:9px 16px;font-size:13px">Sim, excluir</button>
+    </div>
+  </div>
 </div>
 
 <script src="js/mecanicos.js"></script>
+<script>
+  // ── ESTADO ──
+  let mecanicos = [];
+  let excluirId = null;
+
+  const token = localStorage.getItem('token');
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+
+  // ── RENDER TABELA ──
+  function renderLista() {
+    const tbody = document.getElementById('lista');
+    document.getElementById('contadorBadge').textContent = mecanicos.length + ' cadastrado' + (mecanicos.length !== 1 ? 's' : '');
+
+    if (!mecanicos.length) {
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty">Nenhum mecânico cadastrado ainda.</div></td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = mecanicos.map(m => `
+      <tr>
+        <td><strong>${m.nome}</strong></td>
+        <td>${m.especialidade || '<span style="color:var(--muted)">—</span>'}</td>
+        <td>${m.telefone || '<span style="color:var(--muted)">—</span>'}</td>
+        <td>
+          <span class="badge ${m.ativo !== false ? 'badge-ok' : 'badge-off'}">
+            <span class="badge-dot"></span>
+            ${m.ativo !== false ? 'Ativo' : 'Inativo'}
+          </span>
+        </td>
+        <td>
+          <div style="display:flex;gap:6px;justify-content:flex-end">
+            <button class="btn btn-ghost btn-sm" onclick="verDetalhe('${m._id}')">🔍 Ver</button>
+            <button class="btn btn-ghost btn-sm" onclick="editarMecanico('${m._id}')">✏️</button>
+            <button class="btn btn-danger btn-sm" onclick="abrirModalExcluir('${m._id}')">🗑️</button>
+          </div>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // ── CARREGAR ──
+  async function carregar() {
+    try {
+      const res = await fetch('/api/mecanicos', { headers });
+      if (!res.ok) return;
+      mecanicos = await res.json();
+      renderLista();
+    } catch(e) { console.error(e) }
+  }
+
+  // ── SALVAR ──
+  document.getElementById('formMecanico').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('editId').value;
+    const body = {
+      nome: document.getElementById('nome').value,
+      telefone: document.getElementById('telefone').value,
+      especialidade: document.getElementById('especialidade').value,
+      ativo: document.getElementById('ativo').checked
+    };
+    const url = id ? `/api/mecanicos/${id}` : '/api/mecanicos';
+    const method = id ? 'PUT' : 'POST';
+    await fetch(url, { method, headers, body: JSON.stringify(body) });
+    resetForm();
+    carregar();
+  });
+
+  // ── EDITAR ──
+  window.editarMecanico = (id) => {
+    const m = mecanicos.find(x => x._id === id);
+    if (!m) return;
+    document.getElementById('editId').value = m._id;
+    document.getElementById('nome').value = m.nome;
+    document.getElementById('telefone').value = m.telefone || '';
+    document.getElementById('especialidade').value = m.especialidade || '';
+    document.getElementById('ativo').checked = m.ativo !== false;
+    document.getElementById('formTitle').textContent = 'Editar Mecânico';
+    document.getElementById('btnLabel').textContent = 'Atualizar mecânico';
+    document.getElementById('btnCancelarEdicao').style.display = 'flex';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  document.getElementById('btnCancelarEdicao').addEventListener('click', resetForm);
+
+  function resetForm() {
+    document.getElementById('formMecanico').reset();
+    document.getElementById('editId').value = '';
+    document.getElementById('formTitle').textContent = 'Novo Mecânico';
+    document.getElementById('btnLabel').textContent = 'Salvar mecânico';
+    document.getElementById('btnCancelarEdicao').style.display = 'none';
+    document.getElementById('ativo').checked = true;
+  }
+
+  // ── EXCLUIR ──
+  window.abrirModalExcluir = (id) => {
+    excluirId = id;
+    document.getElementById('modalExcluir').classList.add('open');
+  };
+  window.fecharModal = () => {
+    document.getElementById('modalExcluir').classList.remove('open');
+    excluirId = null;
+  };
+  document.getElementById('btnConfirmarExcluir').addEventListener('click', async () => {
+    if (!excluirId) return;
+    await fetch(`/api/mecanicos/${excluirId}`, { method: 'DELETE', headers });
+    fecharModal();
+    carregar();
+  });
+
+  // ── DETALHE ──
+  window.verDetalhe = async (id) => {
+    const m = mecanicos.find(x => x._id === id);
+    if (!m) return;
+    document.getElementById('detalheNome').textContent = m.nome;
+    document.getElementById('detalheOS').textContent = '…';
+    document.getElementById('detalheAvg').textContent = '…';
+    document.getElementById('detalhePanel').classList.add('open');
+
+    // Ordens de serviço
+    try {
+      const res = await fetch(`/api/ordens-servico?mecanico=${id}`, { headers });
+      if (res.ok) {
+        const ordens = await res.json();
+        document.getElementById('detalheOS').textContent = Array.isArray(ordens) ? ordens.length : '—';
+        const list = document.getElementById('detalheOsList');
+        if (Array.isArray(ordens) && ordens.length) {
+          list.innerHTML = ordens.slice(0, 4).map(o => `
+            <div class="mini-item">
+              <div>
+                <div class="mi-title">${o.cliente || o.descricao || 'Ordem #' + o._id?.slice(-5)}</div>
+                <div class="mi-sub">${o.createdAt ? new Date(o.createdAt).toLocaleDateString('pt-BR') : ''}</div>
+              </div>
+              <span class="badge ${o.status === 'concluido' ? 'badge-ok' : 'badge-off'}">${o.status || '—'}</span>
+            </div>
+          `).join('');
+        } else {
+          list.innerHTML = '<div class="empty">Nenhuma ordem encontrada</div>';
+        }
+      }
+    } catch(e) {}
+
+    // Avaliações
+    try {
+      const res2 = await fetch(`/api/avaliacoes?mecanico=${id}`, { headers });
+      if (res2.ok) {
+        const avals = await res2.json();
+        if (Array.isArray(avals) && avals.length) {
+          const avg = (avals.reduce((a, v) => a + (v.nota || 0), 0) / avals.length).toFixed(1);
+          document.getElementById('detalheAvg').textContent = '⭐ ' + avg;
+          document.getElementById('detalheAvalList').innerHTML = avals.slice(0, 3).map(a => `
+            <div class="mini-item">
+              <div>
+                <div class="mi-title">${'⭐'.repeat(Math.round(a.nota || 0))} ${a.nota || '—'}/5</div>
+                <div class="mi-sub">${a.comentario || 'Sem comentário'}</div>
+              </div>
+            </div>
+          `).join('');
+        } else {
+          document.getElementById('detalheAvg').textContent = '—';
+          document.getElementById('detalheAvalList').innerHTML = '<div class="empty">Nenhuma avaliação</div>';
+        }
+      }
+    } catch(e) {}
+  };
+
+  window.fecharDetalhe = () => {
+    document.getElementById('detalhePanel').classList.remove('open');
+  };
+
+  carregar();
+</script>
 </body>
 </html>
