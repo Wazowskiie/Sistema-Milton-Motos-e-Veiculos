@@ -1,0 +1,564 @@
+import React, { useEffect, useState } from "react";
+import { Plus, Wrench, Clock, CheckCircle, AlertCircle, X, Printer, ThumbsUp, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "../../lib/AuthContext";
+import { fetchClientes, type Cliente } from "../../lib/clientesData";
+import { fetchDefaultWarehouse } from "../../lib/salesData";
+import {
+  fetchOrdens, fetchMecanicos, fetchServicosCatalogo, criarOrdem, alterarStatusOS, aprovarOS,
+  criarMecanico, alternarDisponibilidadeMecanico, excluirMecanico,
+  STATUS_LABEL, TRANSICOES_VALIDAS,
+  type OrdemServico, type Mecanico, type ServicoCatalogo, type StatusOS,
+} from "../../lib/workshopData";
+
+type Aba = "ordens" | "mecanicos";
+
+const STATUS_STYLE: Record<StatusOS, { color: string; bg: string; icon: React.ReactNode }> = {
+  open:               { color: "#6B7280", bg: "#F3F4F6", icon: <Clock size={12} /> },
+  diagnosing:         { color: "#8B5CF6", bg: "#EDE9FE", icon: <Wrench size={12} /> },
+  awaiting_approval:  { color: "#F59E0B", bg: "#FEF3C7", icon: <AlertCircle size={12} /> },
+  in_progress:        { color: "#3B82F6", bg: "#DBEAFE", icon: <Wrench size={12} /> },
+  awaiting_parts:     { color: "#F59E0B", bg: "#FEF3C7", icon: <AlertCircle size={12} /> },
+  completed:          { color: "#22C55E", bg: "#D1FAE5", icon: <CheckCircle size={12} /> },
+  delivered:          { color: "#16A34A", bg: "#DCFCE7", icon: <CheckCircle size={12} /> },
+  cancelled:          { color: "#EF4444", bg: "#FEE2E2", icon: <X size={12} /> },
+};
+
+function totalOS(os: OrdemServico) {
+  return os.servicos.reduce((s, sv) => s + sv.valor, 0) + os.pecas.reduce((s, p) => s + p.valor, 0);
+}
+
+function imprimirOS(os: OrdemServico) {
+  const total = totalOS(os);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>OS ${os.code}</title>
+<style>
+  body{font-family:Arial,sans-serif;font-size:13px;margin:24px;color:#000;}
+  .header{text-align:center;margin-bottom:16px;border-bottom:2px solid #000;padding-bottom:10px;}
+  .header h1{font-size:24px;font-weight:bold;margin:0 0 2px;}
+  .pedido-bar{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #aaa;margin-bottom:12px;}
+  .pedido-num{font-size:22px;font-weight:bold;color:#c00;}
+  .info-grid{display:grid;grid-template-columns:1fr 1fr;gap:3px 20px;margin-bottom:12px;font-size:12px;}
+  .info-row{display:flex;gap:6px;} .info-label{font-weight:bold;min-width:60px;}
+  table{width:100%;border-collapse:collapse;margin:8px 0;}
+  th{background:#ddd;padding:6px 8px;text-align:left;font-size:12px;border:1px solid #bbb;}
+  td{padding:5px 8px;border-bottom:1px solid #eee;font-size:12px;}
+  .td-total{text-align:right;font-weight:600;}
+  .servico-row td{background:#f5f5f5;font-style:italic;}
+  .total-row td{font-weight:bold;font-size:14px;border-top:2px solid #000;padding-top:8px;}
+  @media print{body{margin:0;}}
+</style></head><body>
+<div class="header"><h1>Sistema de Gestão de Loja</h1><p>Ordem de Serviço</p></div>
+<div class="pedido-bar"><span style="font-weight:bold;font-size:14px;">OS</span><span class="pedido-num">${os.code}</span></div>
+<div class="info-grid">
+  <div class="info-row"><span class="info-label">Cliente:</span><span>${os.cliente}</span></div>
+  <div class="info-row"><span class="info-label">Mecânico:</span><span>${os.mecanico ?? "—"}</span></div>
+  <div class="info-row"><span class="info-label">Moto:</span><span>${os.moto}</span></div>
+  <div class="info-row"><span class="info-label">Placa:</span><span>${os.placa ?? "—"}</span></div>
+  <div class="info-row"><span class="info-label">Data:</span><span>${new Date(os.abertaEm).toLocaleDateString("pt-BR")}</span></div>
+  <div class="info-row"><span class="info-label">Km:</span><span>${os.km?.toLocaleString("pt-BR") ?? "—"}</span></div>
+</div>
+<table><thead><tr><th>Discriminação</th><th style="text-align:right;width:110px;">Total</th></tr></thead><tbody>
+${os.pecas.map(p => `<tr><td>${p.nome}</td><td class="td-total">R$ ${p.valor.toFixed(2)}</td></tr>`).join("")}
+${os.servicos.map(sv => `<tr class="servico-row"><td>SERVIÇO: ${sv.nome}</td><td class="td-total">R$ ${sv.valor.toFixed(2)}</td></tr>`).join("")}
+<tr class="total-row"><td style="text-align:right;">TOTAL R$</td><td class="td-total">R$ ${total.toFixed(2)}</td></tr>
+</tbody></table>
+${os.relatoCliente ? `<p style="font-size:11px;color:#555;border-top:1px solid #ddd;padding-top:8px;margin-top:8px;"><strong>Relato do cliente:</strong> ${os.relatoCliente}</p>` : ""}
+</body></html>`;
+  const w = window.open("", "_blank", "width=620,height=750");
+  if (w) { w.document.write(html); w.document.close(); w.print(); }
+}
+
+const FORM_EMPTY = { clienteId: "", moto: "", placa: "", km: "", mecanicoId: "", relato: "", previsao: "" };
+
+export function Mecanicos() {
+  const { membership } = useAuth();
+  const [aba, setAba] = useState<Aba>("ordens");
+  const [ordens, setOrdens] = useState<OrdemServico[]>([]);
+  const [mecanicos, setMecanicos] = useState<Mecanico[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [catalogo, setCatalogo] = useState<ServicoCatalogo[]>([]);
+  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [selecionada, setSelecionada] = useState<OrdemServico | null>(null);
+  const [modalAberto, setModalAberto] = useState(false);
+  const [filtroStatus, setFiltroStatus] = useState<StatusOS | "todas">("todas");
+  const [salvando, setSalvando] = useState(false);
+  const [mudandoStatus, setMudandoStatus] = useState(false);
+
+  const [modalMecanico, setModalMecanico] = useState(false);
+  const [novoMecanico, setNovoMecanico] = useState({ nome: "", especialidade: "" });
+  const [salvandoMecanico, setSalvandoMecanico] = useState(false);
+  const [excluindoMecanico, setExcluindoMecanico] = useState<Mecanico | null>(null);
+
+  const [formOS, setFormOS] = useState(FORM_EMPTY);
+  const [servicosSel, setServicosSel] = useState<{ nome: string; valor: number }[]>([]);
+  const [servicoDigitado, setServicoDigitado] = useState("");
+  const [valorDigitado, setValorDigitado] = useState("");
+
+  async function carregar() {
+    if (!membership?.branchId) return;
+    setLoading(true);
+    try {
+      const [os, mecs, cls, cat, wh] = await Promise.all([
+        fetchOrdens(membership.companyId, membership.branchId),
+        fetchMecanicos(membership.companyId),
+        fetchClientes(membership.companyId),
+        fetchServicosCatalogo(membership.companyId),
+        fetchDefaultWarehouse(membership.branchId),
+      ]);
+      setOrdens(os); setMecanicos(mecs); setClientes(cls); setCatalogo(cat); setWarehouseId(wh);
+      if (selecionada) setSelecionada(os.find(o => o.id === selecionada.id) ?? null);
+    } catch (e: any) {
+      toast.error("Erro ao carregar oficina", { description: e.message });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { carregar(); }, [membership]);
+
+  const filtradas = ordens.filter(o => filtroStatus === "todas" || o.status === filtroStatus);
+  const totalMaoDeObra = servicosSel.reduce((s, sv) => s + sv.valor, 0);
+
+  function abrirNovaOS() {
+    setFormOS(FORM_EMPTY);
+    setServicosSel([]);
+    setServicoDigitado(""); setValorDigitado("");
+    setModalAberto(true);
+  }
+
+  function adicionarServico(nome: string, valor: number) {
+    const txt = nome.trim();
+    if (!txt) return;
+    if (servicosSel.find(s => s.nome === txt)) { toast.warning("Serviço já adicionado."); return; }
+    setServicosSel(prev => [...prev, { nome: txt, valor }]);
+    setServicoDigitado(""); setValorDigitado("");
+  }
+  function removerServico(nome: string) {
+    setServicosSel(prev => prev.filter(s => s.nome !== nome));
+  }
+
+  async function salvarOS() {
+    if (!membership?.branchId || !warehouseId) return;
+    if (!formOS.clienteId || !formOS.moto || !formOS.mecanicoId || servicosSel.length === 0) {
+      toast.error("Preencha cliente, moto, mecânico e ao menos um serviço.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      await criarOrdem({
+        companyId: membership.companyId, branchId: membership.branchId, warehouseId,
+        clienteId: formOS.clienteId, moto: formOS.moto, placa: formOS.placa, km: formOS.km,
+        mecanicoId: formOS.mecanicoId, previsao: formOS.previsao, relatoCliente: formOS.relato,
+        servicos: servicosSel,
+      });
+      toast.success("OS criada com sucesso!");
+      setModalAberto(false);
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível criar a OS", { description: e.message, duration: 8000 });
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function mudarStatus(os: OrdemServico, novo: StatusOS) {
+    setMudandoStatus(true);
+    try {
+      await alterarStatusOS(os.id, novo);
+      toast.success(`OS ${os.code} → "${STATUS_LABEL[novo]}"`);
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível mudar o status", { description: e.message, duration: 8000 });
+    } finally {
+      setMudandoStatus(false);
+    }
+  }
+
+  async function aprovar(os: OrdemServico) {
+    try {
+      await aprovarOS(os.id);
+      toast.success("Aprovação do cliente registrada.");
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível registrar aprovação", { description: e.message });
+    }
+  }
+
+  async function handleCriarMecanico() {
+    if (!membership?.branchId || !novoMecanico.nome.trim()) { toast.error("Informe o nome do mecânico."); return; }
+    setSalvandoMecanico(true);
+    try {
+      await criarMecanico(membership.companyId, membership.branchId, novoMecanico.nome.trim(), novoMecanico.especialidade.trim());
+      toast.success("Mecânico cadastrado!");
+      setModalMecanico(false);
+      setNovoMecanico({ nome: "", especialidade: "" });
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível cadastrar", { description: e.message, duration: 8000 });
+    } finally {
+      setSalvandoMecanico(false);
+    }
+  }
+
+  async function alternarDisponibilidade(m: Mecanico) {
+    try {
+      await alternarDisponibilidadeMecanico(m.id, !m.disponivel);
+      toast.success(m.disponivel ? "Marcado como indisponível." : "Marcado como disponível.");
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível alterar", { description: e.message });
+    }
+  }
+
+  async function handleExcluirMecanico() {
+    if (!excluindoMecanico) return;
+    try {
+      await excluirMecanico(excluindoMecanico.id);
+      toast.success("Mecânico excluído.");
+      setExcluindoMecanico(null);
+      await carregar();
+    } catch (e: any) {
+      toast.error("Não foi possível excluir", { description: e.message, duration: 8000 });
+    }
+  }
+
+  if (loading) return <div style={{ padding: 40, textAlign: "center", color: "#9CA3AF", fontSize: 13 }}>Carregando oficina...</div>;
+
+  return (
+    <div className="space-y-4">
+      {/* Abas */}
+      <div className="flex gap-2">
+        {(["ordens", "mecanicos"] as Aba[]).map(a => (
+          <button key={a} onClick={() => setAba(a)}
+            className="px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            style={{ background: aba === a ? "#F97316" : "white", color: aba === a ? "white" : "#6B7280", boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+            {a === "ordens" ? "Ordens de Serviço" : "Mecânicos"}
+          </button>
+        ))}
+      </div>
+
+      {aba === "ordens" && (
+        <>
+          <div className="bg-white rounded-xl p-4 flex gap-3 items-center" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+            <select value={filtroStatus} onChange={e => setFiltroStatus(e.target.value as any)}
+              style={{ border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
+              <option value="todas">Todos os status</option>
+              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <span style={{ fontSize: 12, color: "#9CA3AF" }}>{filtradas.length} ordens</span>
+            <button onClick={abrirNovaOS} className="ml-auto flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm" style={{ background: "#F97316" }}>
+              <Plus size={14} /> Nova OS
+            </button>
+          </div>
+
+          {filtradas.length === 0 ? (
+            <div className="bg-white rounded-xl" style={{ padding: 40, textAlign: "center", color: "#9CA3AF", fontSize: 13, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+              Nenhuma ordem de serviço encontrada.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              {filtradas.map(os => {
+                const st = STATUS_STYLE[os.status];
+                return (
+                  <div key={os.id} onClick={() => setSelecionada(os)}
+                    className="bg-white rounded-xl p-4 cursor-pointer transition-shadow"
+                    style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}
+                    onMouseEnter={e => (e.currentTarget as HTMLElement).style.boxShadow = "0 4px 12px rgba(0,0,0,0.12)"}
+                    onMouseLeave={e => (e.currentTarget as HTMLElement).style.boxShadow = "0 1px 3px rgba(0,0,0,0.08)"}>
+                    <div className="flex justify-between items-start mb-2">
+                      <div>
+                        <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, fontWeight: 700, color: "#1A1F2E" }}>{os.code}</p>
+                        <p style={{ fontSize: 13, color: "#374151" }}>{os.cliente}</p>
+                      </div>
+                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ background: st.bg, color: st.color }}>
+                        {st.icon} {STATUS_LABEL[os.status]}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: 12, color: "#6B7280" }}>{os.moto} {os.placa ? `· ${os.placa}` : ""}</p>
+                    <p style={{ fontSize: 12, color: "#6B7280" }}>Mecânico: {os.mecanico ?? "—"}</p>
+                    <div className="flex justify-between items-center mt-3 pt-2" style={{ borderTop: "1px solid #F3F4F6" }}>
+                      <span style={{ fontSize: 11, color: "#9CA3AF" }}>{new Date(os.abertaEm).toLocaleDateString("pt-BR")}</span>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: "#1A1F2E" }}>R$ {totalOS(os).toFixed(2)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {aba === "mecanicos" && (
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <button onClick={() => setModalMecanico(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm" style={{ background: "#F97316" }}>
+              <Plus size={14} /> Novo Mecânico
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-4">
+          {mecanicos.map(m => (
+            <div key={m.id} className="bg-white rounded-xl p-4" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg" style={{ background: "#1A1F2E" }}>
+                  {m.nome.split(" ").map(n => n[0]).slice(0, 2).join("")}
+                </div>
+                <div>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: "#1A1F2E" }}>{m.nome}</p>
+                  <p style={{ fontSize: 12, color: "#6B7280" }}>{m.especialidade ?? "—"}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <button onClick={() => alternarDisponibilidade(m)}
+                  className="px-2 py-0.5 rounded-full text-xs font-medium" style={{ background: m.disponivel ? "#D1FAE5" : "#F3F4F6", color: m.disponivel ? "#065F46" : "#9CA3AF" }}>
+                  {m.disponivel ? "Disponível" : "Indisponível"}
+                </button>
+                <button onClick={() => setExcluindoMecanico(m)} title="Excluir mecânico" className="ml-auto p-1.5 rounded-lg hover:bg-red-50">
+                  <Trash2 size={13} style={{ color: "#EF4444" }} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg p-2 text-center" style={{ background: "#FFF7ED" }}>
+                  <p style={{ fontSize: 16, fontWeight: 700, color: "#F97316" }}>{m.osAbertas}</p>
+                  <p style={{ fontSize: 10, color: "#6B7280" }}>OS abertas</p>
+                </div>
+                <div className="rounded-lg p-2 text-center" style={{ background: "#F0FDF4" }}>
+                  <p style={{ fontSize: 16, fontWeight: 700, color: "#22C55E" }}>{m.osConcluidas}</p>
+                  <p style={{ fontSize: 10, color: "#6B7280" }}>OS concluídas</p>
+                </div>
+              </div>
+            </div>
+          ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal novo mecânico */}
+      {modalMecanico && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.4)" }}>
+          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl">
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1A1F2E", marginBottom: 16 }}>Novo Mecânico</p>
+            <div className="space-y-3">
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Nome *</label>
+                <input value={novoMecanico.nome} onChange={e => setNovoMecanico(f => ({ ...f, nome: e.target.value }))}
+                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13, outline: "none" }} autoFocus />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Especialidade</label>
+                <input value={novoMecanico.especialidade} onChange={e => setNovoMecanico(f => ({ ...f, especialidade: e.target.value }))}
+                  placeholder="Ex: Motor e injeção, Freios e suspensão..."
+                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13, outline: "none" }} />
+              </div>
+            </div>
+            <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 10 }}>
+              Login pro mecânico acessar o sistema (se precisar) é feito separado, em Configurações → Usuários.
+            </p>
+            <div className="flex gap-3 mt-5">
+              <button onClick={() => setModalMecanico(false)} className="flex-1 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
+              <button onClick={handleCriarMecanico} disabled={salvandoMecanico}
+                className="flex-1 py-2 rounded-xl text-white text-sm font-medium" style={{ background: "#F97316", opacity: salvandoMecanico ? 0.6 : 1 }}>
+                {salvandoMecanico ? "Salvando..." : "Cadastrar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal confirmar exclusão de mecânico */}
+      {excluindoMecanico && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.4)" }}>
+          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl">
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1A1F2E", marginBottom: 8 }}>Excluir mecânico?</p>
+            <p style={{ fontSize: 13, color: "#6B7280", marginBottom: 20 }}>
+              "{excluindoMecanico.nome}" será apagado do banco. Se ele já tiver OS ou agendamento vinculado, o banco vai recusar — nesse caso, marque como indisponível em vez de excluir.
+            </p>
+            <div className="flex gap-3">
+              <button onClick={() => setExcluindoMecanico(null)} className="flex-1 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
+              <button onClick={handleExcluirMecanico} className="flex-1 py-2 rounded-xl text-white text-sm font-medium" style={{ background: "#EF4444" }}>Excluir</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Drawer de detalhes */}
+      {selecionada && (
+        <div className="fixed inset-0 z-50 flex items-center justify-end" style={{ background: "rgba(0,0,0,0.4)" }} onClick={() => setSelecionada(null)}>
+          <div className="bg-white h-full overflow-y-auto p-6" style={{ width: 420 }} onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-start mb-4">
+              <div>
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700, color: "#1A1F2E" }}>{selecionada.code}</p>
+                <p style={{ fontSize: 13, color: "#6B7280" }}>{selecionada.cliente}</p>
+              </div>
+              <button onClick={() => setSelecionada(null)} className="p-1 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
+            </div>
+
+            <div className="space-y-1 p-3 rounded-xl mb-4" style={{ background: "#F9FAFB" }}>
+              <p style={{ fontSize: 12, color: "#374151" }}>Moto: {selecionada.moto} {selecionada.placa ? `· ${selecionada.placa}` : ""}</p>
+              <p style={{ fontSize: 12, color: "#374151" }}>Km: {selecionada.km?.toLocaleString("pt-BR") ?? "—"}</p>
+              <p style={{ fontSize: 12, color: "#374151" }}>Mecânico: {selecionada.mecanico ?? "—"}</p>
+              <p style={{ fontSize: 12, color: "#374151" }}>Aberta em: {new Date(selecionada.abertaEm).toLocaleDateString("pt-BR")}</p>
+              {selecionada.relatoCliente && <p style={{ fontSize: 12, color: "#374151" }}>Relato: {selecionada.relatoCliente}</p>}
+            </div>
+
+            <div className="mb-4">
+              <p style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>Status</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-1 rounded-full text-xs font-medium" style={{ background: STATUS_STYLE[selecionada.status].bg, color: STATUS_STYLE[selecionada.status].color }}>
+                  {STATUS_LABEL[selecionada.status]}
+                </span>
+                {TRANSICOES_VALIDAS[selecionada.status].map(s => (
+                  <button key={s} disabled={mudandoStatus || (s === "completed" && !selecionada.aprovadoCliente)}
+                    onClick={() => mudarStatus(selecionada, s)}
+                    title={s === "completed" && !selecionada.aprovadoCliente ? "Precisa da aprovação do cliente primeiro" : ""}
+                    className="px-2 py-1 rounded-lg text-xs" style={{ border: "1px solid #E5E7EB", color: "#6B7280", opacity: (s === "completed" && !selecionada.aprovadoCliente) ? 0.4 : 1 }}>
+                    → {STATUS_LABEL[s]}
+                  </button>
+                ))}
+              </div>
+              {!selecionada.aprovadoCliente && selecionada.status !== "cancelled" && (
+                <button onClick={() => aprovar(selecionada)}
+                  className="mt-2 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium" style={{ background: "#DBEAFE", color: "#1D4ED8" }}>
+                  <ThumbsUp size={12} /> Registrar aprovação do cliente
+                </button>
+              )}
+            </div>
+
+            <p style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>Serviços</p>
+            <div className="space-y-1.5 mb-4">
+              {selecionada.servicos.map(s => (
+                <div key={s.id} className="flex justify-between p-2 rounded-lg" style={{ background: "#F9FAFB" }}>
+                  <span style={{ fontSize: 12, color: "#374151" }}>{s.nome}</span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "#1A1F2E" }}>R$ {s.valor.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+
+            {selecionada.pecas.length > 0 && (
+              <>
+                <p style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 6 }}>Peças</p>
+                <div className="space-y-1.5 mb-4">
+                  {selecionada.pecas.map(p => (
+                    <div key={p.id} className="flex justify-between p-2 rounded-lg" style={{ background: "#F9FAFB" }}>
+                      <span style={{ fontSize: 12, color: "#374151" }}>{p.nome}</span>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: "#1A1F2E" }}>R$ {p.valor.toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <p style={{ fontSize: 11, color: "#9CA3AF", marginBottom: 4 }}>
+              Adicionar peça à OS pela tela ainda não está pronto — por enquanto, é feito direto no banco se precisar.
+            </p>
+
+            <div className="flex justify-between items-center pt-3 mb-4" style={{ borderTop: "2px solid #F3F4F6" }}>
+              <span style={{ fontSize: 14, fontWeight: 700, color: "#1A1F2E" }}>Total</span>
+              <span style={{ fontSize: 18, fontWeight: 700, color: "#F97316" }}>R$ {totalOS(selecionada).toFixed(2)}</span>
+            </div>
+
+            <button onClick={() => imprimirOS(selecionada)} className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>
+              <Printer size={14} /> Imprimir OS
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal nova OS */}
+      {modalAberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.4)" }}>
+          <div className="bg-white rounded-2xl p-6 w-[480px] max-h-[90vh] overflow-y-auto shadow-2xl">
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1A1F2E", marginBottom: 16 }}>Nova Ordem de Serviço</p>
+            <div className="space-y-3">
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Cliente *</label>
+                <select value={formOS.clienteId} onChange={e => setFormOS(f => ({ ...f, clienteId: e.target.value }))}
+                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
+                  <option value="">Selecione...</option>
+                  {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Moto *</label>
+                  <input value={formOS.moto} onChange={e => setFormOS(f => ({ ...f, moto: e.target.value }))} placeholder="Ex: Honda CG 160"
+                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Placa</label>
+                  <input value={formOS.placa} onChange={e => setFormOS(f => ({ ...f, placa: e.target.value.toUpperCase() }))}
+                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Km</label>
+                  <input type="number" value={formOS.km} onChange={e => setFormOS(f => ({ ...f, km: e.target.value }))}
+                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Previsão</label>
+                  <input type="date" value={formOS.previsao} onChange={e => setFormOS(f => ({ ...f, previsao: e.target.value }))}
+                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Mecânico *</label>
+                <select value={formOS.mecanicoId} onChange={e => setFormOS(f => ({ ...f, mecanicoId: e.target.value }))}
+                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
+                  <option value="">Selecione...</option>
+                  {mecanicos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Relato do cliente</label>
+                <textarea value={formOS.relato} onChange={e => setFormOS(f => ({ ...f, relato: e.target.value }))} rows={2}
+                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Serviços *</label>
+                <div className="flex flex-wrap gap-1 mb-2">
+                  {catalogo.map(s => (
+                    <button key={s.id} onClick={() => adicionarServico(s.nome, s.precoPadrao)}
+                      className="px-2 py-1 rounded-lg text-xs" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>
+                      + {s.nome} (R$ {s.precoPadrao.toFixed(0)})
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2 mb-2">
+                  <input value={servicoDigitado} onChange={e => setServicoDigitado(e.target.value)} placeholder="Serviço personalizado"
+                    style={{ flex: 1, border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", fontSize: 12 }} />
+                  <input type="number" value={valorDigitado} onChange={e => setValorDigitado(e.target.value)} placeholder="R$" style={{ width: 70, border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", fontSize: 12 }} />
+                  <button onClick={() => adicionarServico(servicoDigitado, +valorDigitado || 0)} className="px-3 rounded-lg text-xs text-white" style={{ background: "#1A1F2E" }}>+</button>
+                </div>
+                <div className="space-y-1">
+                  {servicosSel.map(s => (
+                    <div key={s.nome} className="flex justify-between items-center p-2 rounded-lg" style={{ background: "#F9FAFB" }}>
+                      <span style={{ fontSize: 12, color: "#374151" }}>{s.nome}</span>
+                      <div className="flex items-center gap-2">
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>R$ {s.valor.toFixed(2)}</span>
+                        <button onClick={() => removerServico(s.nome)}><X size={12} style={{ color: "#EF4444" }} /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between mt-2 pt-2" style={{ borderTop: "1px solid #F3F4F6" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Total mão de obra</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: "#F97316" }}>R$ {totalMaoDeObra.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3 mt-5">
+              <button onClick={() => setModalAberto(false)} className="flex-1 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
+              <button onClick={salvarOS} disabled={salvando} className="flex-1 py-2 rounded-xl text-white text-sm font-medium" style={{ background: "#F97316", opacity: salvando ? 0.6 : 1 }}>
+                {salvando ? "Salvando..." : "Criar OS"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
