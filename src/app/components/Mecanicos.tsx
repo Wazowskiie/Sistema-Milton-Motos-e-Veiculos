@@ -466,99 +466,112 @@ export function Mecanicos() {
       )}
 
       {/* Modal nova OS */}
-      {modalAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.4)" }}>
-          <div className="bg-white rounded-2xl p-6 w-[480px] max-h-[90vh] overflow-y-auto shadow-2xl">
-            <p style={{ fontSize: 15, fontWeight: 700, color: "#1A1F2E", marginBottom: 16 }}>Nova Ordem de Serviço</p>
-            <div className="space-y-3">
+      {modalAberto && (() => {
+        const lbl: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: "#374151", display: "block", marginBottom: 6 };
+        const inp: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 10, padding: "10px 14px", fontSize: 14, background: "white" };
+        return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.4)" }}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col" style={{ maxWidth: 820, maxHeight: "94vh" }}>
+            <div className="px-8 pt-7 pb-4" style={{ borderBottom: "1px solid #F3F4F6" }}>
+              <p style={{ fontSize: 19, fontWeight: 700, color: "#1A1F2E" }}>Nova Ordem de Serviço</p>
+            </div>
+            <div className="px-8 py-6 space-y-5 overflow-y-auto">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label style={lbl}>Cliente *</label>
+                  <select value={formOS.clienteId} onChange={e => setFormOS(f => ({ ...f, clienteId: e.target.value }))} style={inp}>
+                    <option value="">Selecione...</option>
+                    {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={lbl}>Mecânico *</label>
+                  <select value={formOS.mecanicoId} onChange={e => setFormOS(f => ({ ...f, mecanicoId: e.target.value }))} style={inp}>
+                    <option value="">Selecione...</option>
+                    {mecanicos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid gap-4" style={{ gridTemplateColumns: "2fr 1fr 1fr 1.2fr" }}>
+                <div>
+                  <label style={lbl}>Moto *</label>
+                  <input value={formOS.moto} onChange={e => setFormOS(f => ({ ...f, moto: e.target.value }))} placeholder="Ex: Honda CG 160" style={inp} />
+                </div>
+                <div>
+                  <label style={lbl}>Placa</label>
+                  <input value={formOS.placa} onChange={e => setFormOS(f => ({ ...f, placa: e.target.value.toUpperCase() }))} style={{ ...inp, letterSpacing: 1 }} />
+                </div>
+                <div>
+                  <label style={lbl}>Km</label>
+                  <input type="number" value={formOS.km} onChange={e => setFormOS(f => ({ ...f, km: e.target.value }))} style={inp} />
+                </div>
+                <div>
+                  <label style={lbl}>Previsão</label>
+                  <input type="date" value={formOS.previsao} onChange={e => setFormOS(f => ({ ...f, previsao: e.target.value }))} style={inp} />
+                </div>
+              </div>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Cliente *</label>
-                <select value={formOS.clienteId} onChange={e => setFormOS(f => ({ ...f, clienteId: e.target.value }))}
-                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
-                  <option value="">Selecione...</option>
-                  {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Moto *</label>
-                  <input value={formOS.moto} onChange={e => setFormOS(f => ({ ...f, moto: e.target.value }))} placeholder="Ex: Honda CG 160"
-                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Placa</label>
-                  <input value={formOS.placa} onChange={e => setFormOS(f => ({ ...f, placa: e.target.value.toUpperCase() }))}
-                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Km</label>
-                  <input type="number" value={formOS.km} onChange={e => setFormOS(f => ({ ...f, km: e.target.value }))}
-                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Previsão</label>
-                  <input type="date" value={formOS.previsao} onChange={e => setFormOS(f => ({ ...f, previsao: e.target.value }))}
-                    style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
-                </div>
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Mecânico *</label>
-                <select value={formOS.mecanicoId} onChange={e => setFormOS(f => ({ ...f, mecanicoId: e.target.value }))}
-                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
-                  <option value="">Selecione...</option>
-                  {mecanicos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Relato do cliente</label>
-                <textarea value={formOS.relato} onChange={e => setFormOS(f => ({ ...f, relato: e.target.value }))} rows={2}
-                  style={{ width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "8px 12px", fontSize: 13 }} />
+                <label style={lbl}>Relato do cliente</label>
+                <textarea value={formOS.relato} onChange={e => setFormOS(f => ({ ...f, relato: e.target.value }))} rows={3} style={inp} />
               </div>
 
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Serviços *</label>
-                <div className="flex flex-wrap gap-1 mb-2">
-                  {catalogo.map(s => (
-                    <button key={s.id} onClick={() => adicionarServico(s.nome, s.precoPadrao)}
-                      className="px-2 py-1 rounded-lg text-xs" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>
-                      + {s.nome} (R$ {s.precoPadrao.toFixed(0)})
-                    </button>
-                  ))}
+                <label style={lbl}>Serviços *</label>
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {catalogo.map(s => {
+                    const sel = servicosSel.some(x => x.nome === s.nome);
+                    return (
+                      <button key={s.id} onClick={() => (sel ? removerServico(s.nome) : adicionarServico(s.nome, s.precoPadrao))}
+                        className="px-3.5 py-2 rounded-xl text-sm transition-colors"
+                        style={sel
+                          ? { border: "1px solid #F97316", background: "#FFF7ED", color: "#C2410C", fontWeight: 600 }
+                          : { border: "1px solid #E5E7EB", color: "#4B5563", background: "white" }}>
+                        {sel ? "✓" : "+"} {s.nome}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="flex gap-2 mb-2">
-                  <input value={servicoDigitado} onChange={e => setServicoDigitado(e.target.value)} placeholder="Serviço personalizado"
-                    style={{ flex: 1, border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", fontSize: 12 }} />
-                  <input type="number" value={valorDigitado} onChange={e => setValorDigitado(e.target.value)} placeholder="R$" style={{ width: 70, border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", fontSize: 12 }} />
-                  <button onClick={() => adicionarServico(servicoDigitado, +valorDigitado || 0)} className="px-3 rounded-lg text-xs text-white" style={{ background: "#1A1F2E" }}>+</button>
+                <div className="flex gap-2 mb-3">
+                  <input value={servicoDigitado} onChange={e => setServicoDigitado(e.target.value)} placeholder="Outro serviço (digite o nome)"
+                    onKeyDown={e => { if (e.key === "Enter") adicionarServico(servicoDigitado, +valorDigitado || 0); }}
+                    style={{ ...inp, flex: 1 }} />
+                  <button onClick={() => adicionarServico(servicoDigitado, +valorDigitado || 0)} className="px-5 rounded-xl text-sm text-white font-medium" style={{ background: "#1A1F2E" }}>Adicionar</button>
                 </div>
-                <div className="space-y-1">
-                  {servicosSel.map(s => (
-                    <div key={s.nome} className="flex justify-between items-center p-2 rounded-lg" style={{ background: "#F9FAFB" }}>
-                      <span style={{ fontSize: 12, color: "#374151" }}>{s.nome}</span>
-                      <div className="flex items-center gap-2">
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>R$ {s.valor.toFixed(2)}</span>
-                        <button onClick={() => removerServico(s.nome)}><X size={12} style={{ color: "#EF4444" }} /></button>
+                {servicosSel.length > 0 && (
+                  <div className="rounded-xl overflow-hidden" style={{ border: "1px solid #F3F4F6" }}>
+                    {servicosSel.map((s, i) => (
+                      <div key={s.nome} className="flex justify-between items-center gap-3 px-4 py-2.5" style={{ background: i % 2 ? "white" : "#F9FAFB" }}>
+                        <span style={{ fontSize: 14, color: "#374151" }}>{s.nome}</span>
+                        <div className="flex items-center gap-2">
+                          <span style={{ fontSize: 12, color: "#9CA3AF" }}>R$</span>
+                          <input inputMode="decimal" value={s.valor ? String(s.valor).replace(".", ",") : ""} placeholder="0,00"
+                            onChange={e => {
+                              const v = Number(e.target.value.replace(/[^\d,.]/g, "").replace(",", ".")) || 0;
+                              setServicosSel(prev => prev.map(x => (x.nome === s.nome ? { ...x, valor: v } : x)));
+                            }}
+                            style={{ width: 96, border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", fontSize: 13, textAlign: "right" }} />
+                          <button onClick={() => removerServico(s.nome)} title="Tirar serviço" className="p-1"><X size={15} style={{ color: "#EF4444" }} /></button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex justify-between mt-2 pt-2" style={{ borderTop: "1px solid #F3F4F6" }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>Total mão de obra</span>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: "#F97316" }}>R$ {totalMaoDeObra.toFixed(2)}</span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex justify-between items-center mt-3 pt-3" style={{ borderTop: "1px solid #F3F4F6" }}>
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>Total mão de obra</span>
+                  <span style={{ fontSize: 17, fontWeight: 700, color: "#F97316" }}>R$ {totalMaoDeObra.toFixed(2).replace(".", ",")}</span>
                 </div>
               </div>
             </div>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setModalAberto(false)} className="flex-1 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
-              <button onClick={salvarOS} disabled={salvando} className="flex-1 py-2 rounded-xl text-white text-sm font-medium" style={{ background: "#F97316", opacity: salvando ? 0.6 : 1 }}>
+            <div className="flex gap-3 px-8 py-5" style={{ borderTop: "1px solid #F3F4F6" }}>
+              <button onClick={() => setModalAberto(false)} className="flex-1 py-3 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
+              <button onClick={salvarOS} disabled={salvando} className="flex-1 py-3 rounded-xl text-white text-sm font-semibold" style={{ background: "#F97316", opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? "Salvando..." : "Criar OS"}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
