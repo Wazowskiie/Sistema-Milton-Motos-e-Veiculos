@@ -171,3 +171,102 @@ export async function fetchFornecedoresSimples(companyId: string): Promise<Forne
   if (error) throw error;
   return (data ?? []).map((s: any) => ({ id: s.id, nome: s.legal_name }));
 }
+// ================= Edição de peça =================
+
+export interface PecaDetalhe {
+  id: string; sku: string; nome: string;
+  categoryId: string | null; brandId: string | null; unitId: string | null;
+  precoEntrada: number; precoVenda: number; estoqueMinimo: number;
+  localizacao: string; modelos: string[];
+}
+
+/** Dados da peça para a tela de edição (inclui os modelos compatíveis) */
+export async function fetchPecaDetalhe(id: string): Promise<PecaDetalhe> {
+  const { data: p, error } = await supabase
+    .from("products")
+    .select("id, sku, name, category_id, brand_id, commercial_unit_id, current_cost, price, min_stock, default_location")
+    .eq("id", id).single();
+  if (error) throw error;
+  const { data: compat, error: cErr } = await supabase
+    .from("product_vehicle_compatibility").select("vehicle_version_id").eq("product_id", id);
+  if (cErr) throw cErr;
+  return {
+    id: p.id, sku: p.sku, nome: p.name,
+    categoryId: p.category_id, brandId: p.brand_id, unitId: p.commercial_unit_id,
+    precoEntrada: Number(p.current_cost ?? 0), precoVenda: Number(p.price ?? 0), estoqueMinimo: Number(p.min_stock ?? 0),
+    localizacao: p.default_location ?? "", modelos: (compat ?? []).map((c: any) => c.vehicle_version_id),
+  };
+}
+
+export interface AlteracaoPeca {
+  companyId: string;
+  id: string;
+  nome: string;
+  categoryId: string | null;
+  brandId: string | null;
+  unitId: string | null;
+  precoEntrada: number;
+  precoVenda: number;
+  estoqueMinimo: number;
+  localizacao: string;
+  modelos: string[];
+}
+
+/**
+ * Salva a edição da peça. Só manda preço e custo se mudaram: o banco exige
+ * permissão própria para cada um (products.change_price / change_cost).
+ */
+export async function atualizarPeca(a: AlteracaoPeca, antes: PecaDetalhe): Promise<void> {
+  const patch: Record<string, unknown> = {
+    name: a.nome,
+    category_id: a.categoryId,
+    brand_id: a.brandId,
+    commercial_unit_id: a.unitId,
+    min_stock: a.estoqueMinimo,
+    default_location: a.localizacao.trim() || null,
+  };
+  if (Math.abs(a.precoVenda - antes.precoVenda) >= 0.005) patch.price = a.precoVenda;
+  if (Math.abs(a.precoEntrada - antes.precoEntrada) >= 0.005) patch.current_cost = a.precoEntrada;
+  const { error } = await supabase.from("products").update(patch).eq("id", a.id);
+  if (error) {
+    if (error.code === "42501") throw new Error(error.message.includes("preço") || error.message.includes("custo") ? error.message : "Seu usuário não tem permissão para editar peças.");
+    throw error;
+  }
+
+  // Modelos compatíveis: tira os desmarcados e grava os novos
+  const tirar = antes.modelos.filter((m) => !a.modelos.includes(m));
+  const colocar = a.modelos.filter((m) => !antes.modelos.includes(m));
+  if (tirar.length) {
+    const { error: dErr } = await supabase.from("product_vehicle_compatibility").delete().eq("product_id", a.id).in("vehicle_version_id", tirar);
+    if (dErr) throw dErr;
+  }
+  if (colocar.length) {
+    const { error: iErr } = await supabase.from("product_vehicle_compatibility").insert(
+      colocar.map((versionId) => ({ company_id: a.companyId, product_id: a.id, vehicle_version_id: versionId })));
+    if (iErr) throw iErr;
+  }
+}
+
+/**
+ * Corrige a quantidade em estoque com um ajuste registrado (entrada ou saída),
+ * que fica no histórico de movimentos com o motivo. Não mexe direto no saldo.
+ */
+export async function ajustarEstoquePeca(p: {
+  companyId: string; branchId: string; warehouseId: string; productId: string;
+  diferenca: number; custoUnitario: number; motivo: string;
+}): Promise<void> {
+  if (!p.diferenca) return;
+  const { error } = await supabase.rpc("register_stock_movement", {
+    p_payload: {
+      company_id: p.companyId, branch_id: p.branchId, warehouse_id: p.warehouseId, product_id: p.productId,
+      movement_type: p.diferenca > 0 ? "adjust_in" : "adjust_out",
+      quantity: Math.abs(p.diferenca), unit_cost: p.custoUnitario,
+      notes: `Ajuste na edição da peça: ${p.motivo}`,
+    },
+    p_idempotency_key: crypto.randomUUID(),
+  });
+  if (error) {
+    if (error.code === "42501") throw new Error("Seu usuário não tem permissão para ajustar estoque.");
+    throw error;
+  }
+}

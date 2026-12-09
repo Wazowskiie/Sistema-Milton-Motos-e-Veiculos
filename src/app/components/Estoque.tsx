@@ -7,6 +7,7 @@ import { type Screen } from "./Layout";
 import { useAuth } from "../../lib/AuthContext";
 import { fetchPecasEstoque, deletePeca, deactivatePeca, type PecaEstoque } from "../../lib/estoqueData";
 import { abrirJanelaEtiquetas, preencherEtiquetas } from "../../lib/etiquetas";
+import { EditarPecaModal } from "./EditarPecaModal";
 
 function statusBadge(qtd: number, min: number) {
   if (qtd === 0) return { label: "Sem estoque", color: "#EF4444", bg: "#FEF2F2" };
@@ -24,6 +25,8 @@ export function Estoque({ onNavigate }: { onNavigate?: (s: Screen) => void }) {
   const [marcas, setMarcas] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [toDelete, setToDelete] = useState<string | null>(null);
+  const [editando, setEditando] = useState<PecaEstoque | null>(null);
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     if (!membership) return;
@@ -32,7 +35,7 @@ export function Estoque({ onNavigate }: { onNavigate?: (s: Screen) => void }) {
       .then(setPecas)
       .catch((e) => setLoadError(e.message))
       .finally(() => setLoading(false));
-  }, [membership]);
+  }, [membership, recarga]);
 
   const catOpts = ["Peças Originais", "Paralelas", "Acessórios", "Capacetes"];
   const marcaOpts = ["Honda", "Yamaha", "Suzuki", "Kawasaki", "Outras"];
@@ -120,6 +123,12 @@ export function Estoque({ onNavigate }: { onNavigate?: (s: Screen) => void }) {
       />
 
       {/* Modal de desativação com motivo obrigatório */}
+      {editando && (
+        <EditarPecaModal pecaId={editando.id} qtdAtual={editando.qtd}
+          onClose={() => setEditando(null)}
+          onSaved={() => { setEditando(null); setRecarga((n) => n + 1); }} />
+      )}
+
       {desativando && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.4)" }}>
           <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl">
@@ -277,7 +286,7 @@ export function Estoque({ onNavigate }: { onNavigate?: (s: Screen) => void }) {
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex gap-1">
-                            <button onClick={() => toast.info("Edição em breve disponível")}
+                            <button onClick={() => setEditando(p)} title="Editar peça"
                               className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
                               <Edit2 size={13} style={{ color: "#6B7280" }} />
                             </button>
