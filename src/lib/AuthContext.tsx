@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 
@@ -31,6 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [loading, setLoading] = useState(true);
+  const usuarioCarregado = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function loadUserData(userId: string) {
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       branchId: branchData?.branch_id ?? roleData.branch_id ?? null,
       role: roleInfo?.code ?? "desconhecido",
     });
+    usuarioCarregado.current = userId;
   }
 
   useEffect(() => {
@@ -106,9 +108,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession?.user) {
+        // Ao voltar para a aba o login é renovado (mesmo usuário): não recarrega a tela, senão a OS aberta se perde
+        if (usuarioCarregado.current === newSession.user.id) return;
         setLoading(true);
         loadUserData(newSession.user.id).finally(() => setLoading(false));
       } else {
+        usuarioCarregado.current = null;
         setProfile(null);
         setMembership(null);
       }

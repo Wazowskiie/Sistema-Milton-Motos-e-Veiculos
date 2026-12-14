@@ -73,6 +73,12 @@ ${os.relatoCliente ? `<p style="font-size:11px;color:#555;border-top:1px solid #
   if (w) { w.document.write(html); w.document.close(); w.print(); }
 }
 
+// Guarda a OS aberta e o rascunho da Nova OS: se a página recarregar (trocar de sistema), volta como estava
+const RASCUNHO = "os-rascunho", OS_ABERTA = "os-aberta";
+const ler = (k: string) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } };
+const gravar = (k: string, v: unknown) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem storage */ } };
+const soPlaca = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
 const FORM_EMPTY = { clienteId: "", moto: "", placa: "", km: "", mecanicoId: "", relato: "", previsao: "" };
 
 export function Mecanicos() {
@@ -105,7 +111,19 @@ export function Mecanicos() {
   const [valorMecEdit, setValorMecEdit] = useState("");
   const [salvandoItens, setSalvandoItens] = useState(false);
   const [estoqueVeiculos, setEstoqueVeiculos] = useState<VeiculoEstoque[]>([]);
-  const [listaMotos, setListaMotos] = useState(false);
+  const restaurou = React.useRef(false);
+  const [listaMotos, setListaMotos] = useState<null | "moto" | "placa">(null);
+
+  function carregarEstoque() {
+    if (membership) fetchEstoqueAutogestao(membership.companyId).then(setEstoqueVeiculos).catch(() => setEstoqueVeiculos([]));
+  }
+
+  // Grava a OS aberta e o rascunho a cada mudança
+  useEffect(() => { if (!loading) gravar(OS_ABERTA, selecionada?.id ?? null); }, [selecionada?.id, loading]);
+  useEffect(() => {
+    if (loading) return;
+    gravar(RASCUNHO, modalAberto ? { form: formOS, itens: itensNovos, mec: valorMecNovo } : null);
+  }, [modalAberto, formOS, itensNovos, valorMecNovo, loading]);
 
   async function carregarPecas() {
     if (!membership) return;
@@ -133,7 +151,14 @@ export function Mecanicos() {
         fetchDefaultWarehouse(membership.branchId),
       ]);
       setOrdens(os); setMecanicos(mecs); setClientes(cls); setWarehouseId(wh);
-      if (selecionada) setSelecionada(os.find(o => o.id === selecionada.id) ?? null);
+      const abertaId = selecionada?.id ?? ler(OS_ABERTA);
+      if (abertaId) setSelecionada(os.find(o => o.id === abertaId) ?? null);
+      const r = restaurou.current ? null : ler(RASCUNHO);
+      restaurou.current = true;
+      if (r && !modalAberto) {
+        setFormOS({ ...FORM_EMPTY, ...r.form }); setItensNovos(r.itens ?? []); setValorMecNovo(r.mec ?? "");
+        carregarPecas(); carregarEstoque(); setModalAberto(true);
+      }
     } catch (e: any) {
       toast.error("Erro ao carregar oficina", { description: e.message });
     } finally {
@@ -150,7 +175,7 @@ export function Mecanicos() {
     setItensNovos([]);
     setValorMecNovo("");
     carregarPecas();
-    if (membership) fetchEstoqueAutogestao(membership.companyId).then(setEstoqueVeiculos).catch(() => setEstoqueVeiculos([]));
+    carregarEstoque();
     setModalAberto(true);
   }
 
@@ -198,6 +223,7 @@ export function Mecanicos() {
         // A OS já existe: o que faltou dá para completar abrindo a OS
         toast.warning(`${nova.code} criada, mas nem todos os itens foram salvos`, { description: e.message, duration: 10000 });
       }
+      gravar(RASCUNHO, null);
       setModalAberto(false);
       await carregar();
     } catch (e: any) {
@@ -520,11 +546,17 @@ export function Mecanicos() {
       {modalAberto && (() => {
         const lbl: React.CSSProperties = { fontSize: 13, color: OS_COR.suave, display: "block", marginBottom: 6 };
         const inp: React.CSSProperties = { width: "100%", border: `1px solid ${OS_COR.borda}`, borderRadius: 8, padding: "9px 12px", fontSize: 14, background: "white", color: OS_COR.texto, outline: "none" };
-        const q = formOS.moto.trim().toLowerCase().replace(/[^a-z0-9 ]/g, "");
+        const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
         const motasEstoque = estoqueVeiculos.filter(v => {
+          if (listaMotos === "placa") {
+            const p = soPlaca(formOS.placa);
+            return !p || (v.placa ?? "").includes(p);
+          }
+          const q = semAcento(formOS.moto).replace(/[^a-z0-9 ]/g, " ").trim();
           if (!q) return true;
-          const alvo = `${nomeVeiculoEstoque(v)} ${v.placa ?? ""}`.toLowerCase();
-          return q.split(" ").filter(Boolean).every(w => alvo.includes(w) || alvo.replace(/[^a-z0-9]/g, "").includes(w));
+          const alvo = semAcento(`${nomeVeiculoEstoque(v)} ${v.placa ?? ""}`);
+          const junto = alvo.replace(/[^a-z0-9]/g, "");
+          return q.split(/\s+/).every(w => alvo.includes(w) || junto.includes(w));
         }).slice(0, 12);
         const escolherDoEstoque = (v: VeiculoEstoque) => {
           setFormOS(f => {
@@ -532,9 +564,31 @@ export function Mecanicos() {
             const loja = clientes.filter(c => /milton/i.test(c.nome));
             return { ...f, moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : f.km, clienteId: f.clienteId || (loja.length === 1 ? loja[0].id : "") };
           });
-          setListaMotos(false);
+          setListaMotos(null);
         };
-        const doEstoque = estoqueVeiculos.some(v => v.placa && v.placa === formOS.placa.replace(/[^A-Z0-9]/g, ""));
+        const listaEstoque = listaMotos && (
+          <div className="absolute z-20 left-0 bg-white rounded-xl overflow-y-auto" style={{ top: "100%", marginTop: 4, maxHeight: 280, minWidth: "100%", width: 520, border: `1px solid ${OS_COR.linha}`, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
+            <p style={{ fontSize: 11, color: "#9CA3AF", padding: "8px 12px 4px", textTransform: "uppercase", fontWeight: 600 }}>Estoque da loja (AutoGestão)</p>
+            {motasEstoque.map(v => (
+              <button key={v.id} onMouseDown={e => e.preventDefault()} onClick={() => escolherDoEstoque(v)}
+                className="w-full flex justify-between items-center gap-3 px-3 py-2 text-left hover:bg-blue-50" style={{ fontSize: 14, borderBottom: "1px solid #F3F4F6" }}>
+                <span>{nomeVeiculoEstoque(v)}</span>
+                <span className="flex items-center gap-2" style={{ fontSize: 12, color: OS_COR.suave, whiteSpace: "nowrap" }}>
+                  {v.placa ?? "sem placa"}
+                  {v.situacao === "reserved" && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#FEF3C7", color: "#B45309" }}>reservada</span>}
+                </span>
+              </button>
+            ))}
+            {motasEstoque.length === 0 && (
+              <p style={{ fontSize: 13, color: "#9CA3AF", padding: "6px 12px 10px" }}>
+                {estoqueVeiculos.length === 0
+                  ? "O estoque do AutoGestão ainda não chegou aqui. Ele é atualizado a cada 10 minutos."
+                  : "Nenhuma moto do estoque com esse nome ou placa. Se for moto de cliente, é só continuar digitando."}
+              </p>
+            )}
+          </div>
+        );
+        const doEstoque = estoqueVeiculos.some(v => v.placa && v.placa === soPlaca(formOS.placa));
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.4)" }}>
           <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col" style={{ maxWidth: 860, maxHeight: "94vh" }}>
@@ -557,9 +611,19 @@ export function Mecanicos() {
                     {mecanicos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
                   </select>
                 </div>
-                <div>
+                <div className="relative">
                   <label style={lbl}>Placa</label>
-                  <input value={formOS.placa} onChange={e => setFormOS(f => ({ ...f, placa: e.target.value.toUpperCase() }))} style={{ ...inp, letterSpacing: 1 }} />
+                  <input value={formOS.placa} placeholder="Busca no estoque"
+                    onChange={e => {
+                      const placa = e.target.value.toUpperCase();
+                      // Placa completa de uma moto do estoque: já preenche moto e km
+                      const achou = soPlaca(placa).length >= 7 ? estoqueVeiculos.find(v => v.placa === soPlaca(placa)) : undefined;
+                      if (achou) escolherDoEstoque(achou);
+                      else { setFormOS(f => ({ ...f, placa })); setListaMotos("placa"); }
+                    }}
+                    onFocus={() => setListaMotos("placa")} onBlur={() => setTimeout(() => setListaMotos(null), 150)}
+                    style={{ ...inp, letterSpacing: 1 }} />
+                  {listaMotos === "placa" && listaEstoque}
                 </div>
                 <div>
                   <label style={lbl}>Km</label>
@@ -569,24 +633,10 @@ export function Mecanicos() {
               <div className="grid gap-3" style={{ gridTemplateColumns: "3fr 1fr" }}>
                 <div className="relative">
                   <label style={lbl}>Moto * <span style={{ color: "#9CA3AF" }}>— digite ou escolha do estoque da loja</span></label>
-                  <input value={formOS.moto} onChange={e => { setFormOS(f => ({ ...f, moto: e.target.value })); setListaMotos(true); }}
-                    onFocus={() => setListaMotos(true)} onBlur={() => setTimeout(() => setListaMotos(false), 150)}
+                  <input value={formOS.moto} onChange={e => { setFormOS(f => ({ ...f, moto: e.target.value })); setListaMotos("moto"); }}
+                    onFocus={() => setListaMotos("moto")} onBlur={() => setTimeout(() => setListaMotos(null), 150)}
                     placeholder="Ex: Honda CG 160, ou a placa de uma moto do estoque" style={inp} />
-                  {listaMotos && motasEstoque.length > 0 && (
-                    <div className="absolute z-20 left-0 right-0 bg-white rounded-xl overflow-y-auto" style={{ top: "100%", marginTop: 4, maxHeight: 280, border: `1px solid ${OS_COR.linha}`, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
-                      <p style={{ fontSize: 11, color: "#9CA3AF", padding: "8px 12px 4px", textTransform: "uppercase", fontWeight: 600 }}>Estoque da loja (AutoGestão)</p>
-                      {motasEstoque.map(v => (
-                        <button key={v.id} onMouseDown={e => e.preventDefault()} onClick={() => escolherDoEstoque(v)}
-                          className="w-full flex justify-between items-center gap-3 px-3 py-2 text-left hover:bg-blue-50" style={{ fontSize: 14, borderBottom: "1px solid #F3F4F6" }}>
-                          <span>{nomeVeiculoEstoque(v)}</span>
-                          <span className="flex items-center gap-2" style={{ fontSize: 12, color: OS_COR.suave, whiteSpace: "nowrap" }}>
-                            {v.placa ?? "sem placa"}
-                            {v.situacao === "reserved" && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#FEF3C7", color: "#B45309" }}>reservada</span>}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {listaMotos === "moto" && listaEstoque}
                   {doEstoque && <p style={{ fontSize: 12, color: OS_COR.azul, marginTop: 4 }}>Moto do estoque: quando a OS for concluída, as peças e a mão de obra entram como gasto dela no AutoGestão.</p>}
                 </div>
                 <div>
@@ -603,7 +653,7 @@ export function Mecanicos() {
                 maoDeObra={valorMecNovo} onMaoDeObra={setValorMecNovo} mecanico={mecanicos.find(m => m.id === formOS.mecanicoId)?.nome} />
             </div>
             <div className="flex gap-3 px-8 py-4" style={{ borderTop: `1px solid ${OS_COR.linha}` }}>
-              <button onClick={() => setModalAberto(false)} className="flex-1 py-3 rounded-xl text-sm" style={{ border: `1px solid ${OS_COR.borda}`, color: OS_COR.suave }}>Cancelar</button>
+              <button onClick={() => { gravar(RASCUNHO, null); setModalAberto(false); }} className="flex-1 py-3 rounded-xl text-sm" style={{ border: `1px solid ${OS_COR.borda}`, color: OS_COR.suave }}>Cancelar</button>
               <button onClick={salvarOS} disabled={salvando} className="flex-1 py-3 rounded-xl text-white text-sm font-semibold" style={{ background: "#F97316", opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? "Salvando..." : "Criar OS"}
               </button>
