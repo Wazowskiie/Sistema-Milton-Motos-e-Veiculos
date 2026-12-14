@@ -26,8 +26,8 @@ export const TRANSICOES_VALIDAS: Record<StatusOS, StatusOS[]> = {
   cancelled: [],
 };
 
-export interface ServicoOS { id: string; nome: string; valor: number; }
-export interface PecaOS { id: string; nome: string; sku: string | null; valor: number; }
+export interface ServicoOS { id: string; nome: string; qtd: number; unitario: number; valor: number; }
+export interface PecaOS { id: string; nome: string; sku: string | null; produtoId: string; qtd: number; unitario: number; valor: number; status: string; }
 
 export interface OrdemServico {
   id: string;
@@ -46,6 +46,8 @@ export interface OrdemServico {
   relatoCliente: string | null;
   servicos: ServicoOS[];
   pecas: PecaOS[];
+  /** Valor que a loja paga ao mecânico (não entra no total do cliente) */
+  valorMecanico: number;
 }
 
 export interface Mecanico {
@@ -93,12 +95,12 @@ export async function fetchOrdens(companyId: string, branchId: string): Promise<
   const { data, error } = await supabase
     .from("work_orders")
     .select(`
-      id, code, status, customer_approved, opened_at, expected_at, odometer, customer_report,
+      id, code, status, customer_approved, opened_at, expected_at, odometer, customer_report, mechanic_amount,
       customers(id, name),
       vehicles(make_name, model_name, plate),
       mechanics(id, name),
-      work_order_services(id, description_snapshot, total),
-      work_order_parts(id, description_snapshot, total, status)
+      work_order_services(id, description_snapshot, quantity, unit_price, total, status, created_at),
+      work_order_parts(id, product_id, description_snapshot, quantity, unit_price, total, status, created_at)
     `)
     .eq("company_id", companyId).eq("branch_id", branchId)
     .order("opened_at", { ascending: false });
@@ -119,10 +121,15 @@ export async function fetchOrdens(companyId: string, branchId: string): Promise<
     abertaEm: o.opened_at,
     previsao: o.expected_at,
     relatoCliente: o.customer_report,
-    servicos: (o.work_order_services ?? []).map((s: any) => ({ id: s.id, nome: s.description_snapshot, valor: Number(s.total) })),
+    servicos: (o.work_order_services ?? [])
+      .filter((s: any) => s.status !== "cancelled")
+      .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+      .map((s: any) => ({ id: s.id, nome: s.description_snapshot, qtd: Number(s.quantity), unitario: Number(s.unit_price), valor: Number(s.total) })),
     pecas: (o.work_order_parts ?? [])
       .filter((p: any) => p.status !== "cancelled")
-      .map((p: any) => ({ id: p.id, nome: p.description_snapshot, sku: null, valor: Number(p.total) })),
+      .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+      .map((p: any) => ({ id: p.id, nome: p.description_snapshot, sku: null, produtoId: p.product_id, qtd: Number(p.quantity), unitario: Number(p.unit_price), valor: Number(p.total), status: p.status })),
+    valorMecanico: Number(o.mechanic_amount ?? 0),
   }));
 }
 
@@ -137,7 +144,6 @@ export interface NovaOrdem {
   mecanicoId: string;
   previsao: string;
   relatoCliente: string;
-  servicos: { nome: string; valor: number }[];
 }
 
 export async function criarOrdem(o: NovaOrdem): Promise<{ id: string; code: string }> {
@@ -180,18 +186,6 @@ export async function criarOrdem(o: NovaOrdem): Promise<{ id: string; code: stri
     .select("id, code").single();
   if (oErr) throw oErr;
 
-  for (const s of o.servicos) {
-    const { error: sErr } = await supabase.from("work_order_services").insert({
-      work_order_id: novaOS.id, description_snapshot: s.nome, quantity: 1, unit_price: s.valor, total: s.valor,
-    });
-    if (sErr) throw sErr;
-  }
-  // Mantém services_total/parts_total corretos (a função no banco só roda via RPC de peças).
-  await supabase.from("work_orders").update({
-    services_total: o.servicos.reduce((sum, s) => sum + s.valor, 0),
-    final_amount: o.servicos.reduce((sum, s) => sum + s.valor, 0),
-  }).eq("id", novaOS.id);
-
   return novaOS;
 }
 
@@ -207,12 +201,82 @@ export async function aprovarOS(id: string) {
   if (error) throw error;
 }
 
+/** Linha de peça ou serviço sendo editada na tela (id vazio = ainda não salva) */
+export interface ItemOS {
+  key: string;
+  tipo: "peca" | "servico";
+  id: string | null;
+  produtoId: string | null;
+  nome: string;
+  qtd: string;
+  valor: string; // valor unitário digitado pelo operador ("" = ainda não informado)
+}
+
+const num = (t: string) => Number(String(t).replace(/\./g, "").replace(",", "."));
+
+/**
+ * Salva as peças e serviços da OS comparando com o que já está no banco.
+ * Peças sempre são do estoque: entram reservadas (saem do disponível) e são baixadas ao concluir a OS.
+ */
+export async function salvarItensOS(workOrderId: string, itens: ItemOS[], original: { servicos: ServicoOS[]; pecas: PecaOS[] }) {
+  const keepS = new Set(itens.filter(i => i.tipo === "servico" && i.id).map(i => i.id));
+  const keepP = new Set(itens.filter(i => i.tipo === "peca" && i.id).map(i => i.id));
+  for (const s of original.servicos) if (!keepS.has(s.id)) {
+    const { error } = await supabase.rpc("remove_work_order_service", { p_service_id: s.id }); if (error) throw error;
+  }
+  for (const p of original.pecas) if (!keepP.has(p.id)) {
+    const { error } = await supabase.rpc("remove_work_order_part", { p_part_id: p.id }); if (error) throw error;
+  }
+  for (const i of itens) {
+    const q = num(i.qtd), v = num(i.valor);
+    if (i.tipo === "servico") {
+      const o = original.servicos.find(s => s.id === i.id);
+      if (o && o.nome === i.nome.trim() && o.qtd === q && o.unitario === v) continue;
+      const { error } = await supabase.rpc("save_work_order_service", {
+        p_work_order_id: workOrderId, p_service_id: i.id, p_description: i.nome.trim(), p_quantity: q, p_unit_price: v,
+      });
+      if (error) throw error;
+    } else if (!i.id) {
+      const { error } = await supabase.rpc("add_work_order_part", {
+        p_payload: { work_order_id: workOrderId, product_id: i.produtoId, quantity: q, unit_price: v },
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      if (error) throw error;
+    } else {
+      const o = original.pecas.find(p => p.id === i.id);
+      if (o && o.qtd === q && o.unitario === v) continue;
+      const { error } = await supabase.rpc("update_work_order_part", { p_part_id: i.id, p_quantity: q, p_unit_price: v });
+      if (error) throw error;
+    }
+  }
+}
+
+/** Lança uma peça na OS pelo preço do catálogo (tela de Peças) */
 export async function adicionarPecaOS(workOrderId: string, productId: string, quantity: number) {
   const { error } = await supabase.rpc("add_work_order_part", {
     p_payload: { work_order_id: workOrderId, product_id: productId, quantity },
     p_idempotency_key: crypto.randomUUID(),
   });
   if (error) throw error;
+}
+
+export async function salvarValorMecanico(workOrderId: string, valor: number) {
+  const { error } = await supabase.rpc("set_work_order_mechanic_amount", { p_work_order_id: workOrderId, p_amount: valor });
+  if (error) throw error;
+}
+
+/** Peças do estoque para escolher na OS (com o disponível, já descontando o que está reservado) */
+export interface PecaDisponivel { id: string; sku: string | null; nome: string; disponivel: number; }
+export async function fetchPecasParaOS(companyId: string): Promise<PecaDisponivel[]> {
+  const [{ data: prods, error: pErr }, { data: stock, error: sErr }] = await Promise.all([
+    supabase.from("products").select("id, sku, name").eq("company_id", companyId).eq("is_active", true).is("deleted_at", null).order("name"),
+    supabase.from("v_stock_availability").select("product_id, available").eq("company_id", companyId),
+  ]);
+  if (pErr) throw pErr;
+  if (sErr) throw sErr;
+  const disp = new Map<string, number>();
+  for (const r of stock ?? []) disp.set(r.product_id, (disp.get(r.product_id) ?? 0) + Number(r.available ?? 0));
+  return (prods ?? []).map((p: any) => ({ id: p.id, sku: p.sku, nome: p.name, disponivel: disp.get(p.id) ?? 0 }));
 }
 
 export async function criarMecanico(companyId: string, branchId: string, nome: string, especialidade: string): Promise<void> {

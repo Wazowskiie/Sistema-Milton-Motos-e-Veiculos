@@ -32,3 +32,19 @@ export function maskPhone(value: string): string {
     .replace(/(\d{2})(\d)/, "($1) $2")
     .replace(/(\d{5})(\d{1,4})$/, "$1-$2");
 }
+/** Dinheiro digitado: só dígitos, sempre com 2 casas ("18500" → "185,00", "1234567" → "12.345,67"). Vazio fica vazio. */
+export function maskMoney(value: string): string {
+  const d = value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (!d) return "";
+  const cents = d.padStart(3, "0");
+  const int = cents.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${int},${cents.slice(-2)}`;
+}
+/** Texto de dinheiro ("1.234,56") → número */
+export function parseMoney(value: string): number {
+  return Number(String(value).replace(/\./g, "").replace(",", "."));
+}
+/** Número → texto de dinheiro para o campo ("185" → "185,00") */
+export function moneyText(n: number): string {
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
