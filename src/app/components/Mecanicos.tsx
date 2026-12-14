@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { OSItensEditor, OS_COR, itensDaOS, validarItens } from "./OSItensEditor";
+import { ClienteBusca, acharCliente, cadastroRapido } from "./ClienteBusca";
 import { maskMoney, parseMoney, moneyText } from "../../lib/masks";
 import { Plus, Wrench, Clock, CheckCircle, AlertCircle, X, Printer, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -559,15 +560,26 @@ export function Mecanicos() {
           return q.split(/\s+/).every(w => alvo.includes(w) || junto.includes(w));
         }).sort((a, b) => Number(a.situacao === "sold") - Number(b.situacao === "sold")).slice(0, 15);
         const escolherDoEstoque = (v: VeiculoEstoque) => {
-          setFormOS(f => {
-            // Vendida: o cliente é o comprador (se já estiver cadastrado aqui). No estoque: a própria loja.
-            const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-            const sugeridos = v.situacao === "sold"
-              ? (v.cliente ? clientes.filter(c => norm(c.nome) === norm(v.cliente!)) : [])
-              : clientes.filter(c => /milton/i.test(c.nome));
-            return { ...f, moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : f.km, clienteId: f.clienteId || (sugeridos.length === 1 ? sugeridos[0].id : "") };
-          });
+          const dados = { moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : "" };
           setListaMotos(null);
+          if (v.situacao === "sold" && v.cliente) {
+            // Vendida: o cliente da OS é o comprador. Se ainda não estiver cadastrado aqui, cadastra com os dados do AutoGestão.
+            const ja = acharCliente(clientes, v.cliente, v.cliente_documento);
+            setFormOS(f => ({ ...f, ...dados, km: dados.km || f.km, clienteId: ja?.id ?? "" }));
+            if (!ja && membership) {
+              cadastroRapido(membership.companyId, v.cliente, v.cliente_telefone ?? "", v.cliente_documento ?? "")
+                .then(c => {
+                  setClientes(l => [...l, c].sort((a, b) => a.nome.localeCompare(b.nome)));
+                  setFormOS(f => (f.placa === dados.placa ? { ...f, clienteId: c.id } : f));
+                  toast.success(`${c.nome} cadastrado como cliente.`);
+                })
+                .catch((e: any) => toast.error("Não foi possível cadastrar o comprador", { description: e.message }));
+            }
+            return;
+          }
+          // No estoque: o cliente é a própria loja, se estiver cadastrada
+          const loja = clientes.filter(c => /milton/i.test(c.nome));
+          setFormOS(f => ({ ...f, ...dados, km: dados.km || f.km, clienteId: f.clienteId || (loja.length === 1 ? loja[0].id : "") }));
         };
         const listaEstoque = listaMotos && (
           <div className="absolute z-20 left-0 bg-white rounded-xl overflow-y-auto" style={{ top: "100%", marginTop: 4, maxHeight: 280, minWidth: "100%", width: 520, border: `1px solid ${OS_COR.linha}`, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
@@ -606,10 +618,9 @@ export function Mecanicos() {
               <div className="grid grid-cols-4 gap-3">
                 <div>
                   <label style={lbl}>Cliente *</label>
-                  <select value={formOS.clienteId} onChange={e => setFormOS(f => ({ ...f, clienteId: e.target.value }))} style={inp}>
-                    <option value="">Selecione...</option>
-                    {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
+                  <ClienteBusca clientes={clientes} valor={formOS.clienteId} companyId={membership!.companyId} estilo={inp}
+                    onChange={id => setFormOS(f => ({ ...f, clienteId: id }))}
+                    onCriado={c => setClientes(l => [...l, c].sort((a, b) => a.nome.localeCompare(b.nome)))} />
                 </div>
                 <div>
                   <label style={lbl}>Mecânico *</label>
@@ -646,7 +657,7 @@ export function Mecanicos() {
                   {listaMotos === "moto" && listaEstoque}
                   {doEstoque && <p style={{ fontSize: 12, color: OS_COR.azul, marginTop: 4 }}>
                     {doEstoque.situacao === "sold"
-                      ? `Moto vendida${doEstoque.cliente ? ` para ${doEstoque.cliente}` : ""}.${formOS.clienteId ? "" : " Escolha o comprador no campo Cliente (cadastre-o em Clientes se ainda não estiver aqui)."}`
+                      ? `Moto vendida${doEstoque.cliente ? ` para ${doEstoque.cliente}` : ""}.${formOS.clienteId ? " O comprador já está no campo Cliente." : doEstoque.cliente ? " Cadastrando o comprador..." : " Escolha ou cadastre o cliente."}`
                       : "Moto do estoque: quando a OS for concluída, as peças e a mão de obra entram como gasto dela no AutoGestão."}
                   </p>}
                 </div>

@@ -306,6 +306,8 @@ export interface VeiculoEstoque {
   cor: string | null; placa: string | null; km: number | null; situacao: string | null;
   /** Moto vendida: comprador */
   cliente?: string | null;
+  cliente_telefone?: string | null;
+  cliente_documento?: string | null;
 }
 
 export async function fetchEstoqueAutogestao(companyId: string): Promise<VeiculoEstoque[]> {
