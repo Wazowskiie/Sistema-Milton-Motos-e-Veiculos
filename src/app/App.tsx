@@ -23,7 +23,11 @@ import { Relatorios } from "./components/Relatorios";
 import { Configuracoes } from "./components/Configuracoes";
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("dashboard");
+  // A tela aberta fica guardada: ao recarregar a página, volta para ela
+  const [screen, setScreenState] = useState<Screen>(() => {
+    try { return (localStorage.getItem("tela-aberta") as Screen) || "dashboard"; } catch { return "dashboard"; }
+  });
+  const setScreen = (s: Screen) => { setScreenState(s); try { localStorage.setItem("tela-aberta", s); } catch { /* sem storage */ } };
   const { session, loading, error, membership, signOut } = useAuth();
 
   if (loading) {
