@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { OSItensEditor, itensDaOS, validarItens } from "./OSItensEditor";
+import { OSItensEditor, OS_COR, itensDaOS, validarItens } from "./OSItensEditor";
 import { maskMoney, parseMoney, moneyText } from "../../lib/masks";
 import { Plus, Wrench, Clock, CheckCircle, AlertCircle, X, Printer, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -7,11 +7,11 @@ import { useAuth } from "../../lib/AuthContext";
 import { fetchClientes, type Cliente } from "../../lib/clientesData";
 import { fetchDefaultWarehouse } from "../../lib/salesData";
 import {
-  fetchOrdens, fetchMecanicos, fetchServicosCatalogo, criarOrdem, alterarStatusOS, aprovarOS,
+  fetchOrdens, fetchMecanicos, criarOrdem, alterarStatusOS, aprovarOS,
   criarMecanico, alternarDisponibilidadeMecanico, excluirMecanico,
-  salvarItensOS, salvarValorMecanico, fetchPecasParaOS,
+  salvarItensOS, salvarValorMecanico, fetchPecasParaOS, fetchEstoqueAutogestao, nomeVeiculoEstoque,
   STATUS_LABEL, TRANSICOES_VALIDAS,
-  type OrdemServico, type Mecanico, type ServicoCatalogo, type StatusOS, type ItemOS, type PecaDisponivel,
+  type OrdemServico, type Mecanico, type StatusOS, type ItemOS, type PecaDisponivel, type VeiculoEstoque,
 } from "../../lib/workshopData";
 
 type Aba = "ordens" | "mecanicos";
@@ -28,7 +28,8 @@ const STATUS_STYLE: Record<StatusOS, { color: string; bg: string; icon: React.Re
 };
 
 function totalOS(os: OrdemServico) {
-  return os.servicos.reduce((s, sv) => s + sv.valor, 0) + os.pecas.reduce((s, p) => s + p.valor, 0);
+  // O valor do mecânico é a mão de obra da OS e entra no total
+  return os.servicos.reduce((s, sv) => s + sv.valor, 0) + os.pecas.reduce((s, p) => s + p.valor, 0) + (os.valorMecanico || 0);
 }
 
 function imprimirOS(os: OrdemServico) {
@@ -63,6 +64,7 @@ function imprimirOS(os: OrdemServico) {
 <table><thead><tr><th>Discriminação</th><th style="text-align:right;width:110px;">Total</th></tr></thead><tbody>
 ${os.pecas.map(p => `<tr><td>${p.qtd.toLocaleString("pt-BR")} - ${p.nome}${p.qtd !== 1 ? ` (R$ ${p.unitario.toFixed(2)} un.)` : ""}</td><td class="td-total">R$ ${p.valor.toFixed(2)}</td></tr>`).join("")}
 ${os.servicos.map(sv => `<tr class="servico-row"><td>SERVIÇO: ${sv.qtd !== 1 ? `${sv.qtd.toLocaleString("pt-BR")} - ` : ""}${sv.nome}</td><td class="td-total">R$ ${sv.valor.toFixed(2)}</td></tr>`).join("")}
+${os.valorMecanico > 0 ? `<tr class="servico-row"><td>MÃO DE OBRA</td><td class="td-total">R$ ${os.valorMecanico.toFixed(2)}</td></tr>` : ""}
 <tr class="total-row"><td style="text-align:right;">TOTAL R$</td><td class="td-total">R$ ${total.toFixed(2)}</td></tr>
 </tbody></table>
 ${os.relatoCliente ? `<p style="font-size:11px;color:#555;border-top:1px solid #ddd;padding-top:8px;margin-top:8px;"><strong>Relato do cliente:</strong> ${os.relatoCliente}</p>` : ""}
@@ -79,7 +81,6 @@ export function Mecanicos() {
   const [ordens, setOrdens] = useState<OrdemServico[]>([]);
   const [mecanicos, setMecanicos] = useState<Mecanico[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [catalogo, setCatalogo] = useState<ServicoCatalogo[]>([]);
   const [warehouseId, setWarehouseId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -103,6 +104,8 @@ export function Mecanicos() {
   const [itensSujos, setItensSujos] = useState(false);
   const [valorMecEdit, setValorMecEdit] = useState("");
   const [salvandoItens, setSalvandoItens] = useState(false);
+  const [estoqueVeiculos, setEstoqueVeiculos] = useState<VeiculoEstoque[]>([]);
+  const [listaMotos, setListaMotos] = useState(false);
 
   async function carregarPecas() {
     if (!membership) return;
@@ -123,14 +126,13 @@ export function Mecanicos() {
     if (!membership?.branchId) return;
     setLoading(true);
     try {
-      const [os, mecs, cls, cat, wh] = await Promise.all([
+      const [os, mecs, cls, wh] = await Promise.all([
         fetchOrdens(membership.companyId, membership.branchId),
         fetchMecanicos(membership.companyId),
         fetchClientes(membership.companyId),
-        fetchServicosCatalogo(membership.companyId),
         fetchDefaultWarehouse(membership.branchId),
       ]);
-      setOrdens(os); setMecanicos(mecs); setClientes(cls); setCatalogo(cat); setWarehouseId(wh);
+      setOrdens(os); setMecanicos(mecs); setClientes(cls); setWarehouseId(wh);
       if (selecionada) setSelecionada(os.find(o => o.id === selecionada.id) ?? null);
     } catch (e: any) {
       toast.error("Erro ao carregar oficina", { description: e.message });
@@ -148,17 +150,21 @@ export function Mecanicos() {
     setItensNovos([]);
     setValorMecNovo("");
     carregarPecas();
+    if (membership) fetchEstoqueAutogestao(membership.companyId).then(setEstoqueVeiculos).catch(() => setEstoqueVeiculos([]));
     setModalAberto(true);
   }
 
   async function salvarItensDaOS() {
     if (!selecionada) return;
-    const erro = validarItens(itensEdit);
+    const fechada = ["completed", "delivered", "cancelled"].includes(selecionada.status);
+    const erro = fechada ? null : validarItens(itensEdit);
     if (erro) { toast.error(erro); return; }
     setSalvandoItens(true);
     try {
-      await salvarItensOS(selecionada.id, itensEdit, { servicos: selecionada.servicos, pecas: selecionada.pecas });
-      toast.success("Peças e serviços salvos.");
+      if (!fechada && itensSujos) await salvarItensOS(selecionada.id, itensEdit, { servicos: selecionada.servicos, pecas: selecionada.pecas });
+      const v = valorMecEdit === "" ? 0 : parseMoney(valorMecEdit);
+      if (v !== selecionada.valorMecanico) await salvarValorMecanico(selecionada.id, v);
+      toast.success("OS salva.");
       await carregar();
       carregarPecas();
     } catch (e: any) {
@@ -166,18 +172,6 @@ export function Mecanicos() {
       await carregar();
     } finally {
       setSalvandoItens(false);
-    }
-  }
-
-  async function salvarMecanicoDaOS() {
-    if (!selecionada) return;
-    const v = valorMecEdit === "" ? 0 : parseMoney(valorMecEdit);
-    try {
-      await salvarValorMecanico(selecionada.id, v);
-      toast.success("Valor do mecânico salvo.");
-      await carregar();
-    } catch (e: any) {
-      toast.error("Não foi possível salvar o valor do mecânico", { description: e.message });
     }
   }
 
@@ -450,8 +444,8 @@ export function Mecanicos() {
           <div className="bg-white h-full overflow-y-auto p-6" style={{ width: "min(760px, 100vw)" }} onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-start mb-4">
               <div>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700, color: "#1A1F2E" }}>{selecionada.code}</p>
-                <p style={{ fontSize: 13, color: "#6B7280" }}>{selecionada.cliente}</p>
+                <p style={{ fontSize: 20, fontWeight: 500, color: OS_COR.texto }}>{selecionada.code} · {selecionada.cliente}</p>
+                <p style={{ fontSize: 13, color: OS_COR.suave, marginTop: 2 }}>Peças e mão de obra podem ser adicionadas, editadas ou removidas enquanto a OS não for entregue.</p>
               </div>
               <button onClick={() => setSelecionada(null)} className="p-1 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
             </div>
@@ -489,42 +483,31 @@ export function Mecanicos() {
 
             {(() => {
               const fechada = ["completed", "delivered", "cancelled"].includes(selecionada.status);
+              const maoFechada = ["delivered", "cancelled"].includes(selecionada.status);
+              const mecMudou = (valorMecEdit === "" ? 0 : parseMoney(valorMecEdit)) !== selecionada.valorMecanico;
+              const mudou = itensSujos || mecMudou;
               return (
                 <div className="mb-4">
                   <OSItensEditor itens={itensEdit} onChange={(l) => { setItensEdit(l); setItensSujos(true); }}
-                    pecas={pecasEstoque} catalogo={catalogo} bloqueado={fechada} />
-                  {fechada
-                    ? <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 8 }}>OS {STATUS_LABEL[selecionada.status].toLowerCase()}: peças e serviços não podem mais ser alterados.</p>
-                    : itensSujos && (
-                      <div className="flex gap-2 mt-3">
-                        <button onClick={() => { setItensEdit(itensDaOS(selecionada)); setItensSujos(false); }} className="px-4 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Desfazer</button>
-                        <button onClick={salvarItensDaOS} disabled={salvandoItens} className="flex-1 py-2 rounded-xl text-white text-sm font-semibold" style={{ background: "#F97316", opacity: salvandoItens ? 0.6 : 1 }}>
-                          {salvandoItens ? "Salvando..." : "Salvar peças e serviços"}
-                        </button>
-                      </div>
-                    )}
-                  <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 8 }}>As peças saem do estoque disponível ao entrar na OS e são baixadas quando a OS é concluída. Tirar uma peça devolve ao estoque.</p>
+                    pecas={pecasEstoque} bloqueado={fechada} mecanico={selecionada.mecanico}
+                    maoDeObra={valorMecEdit} onMaoDeObra={setValorMecEdit} maoDeObraBloqueada={maoFechada} />
+                  {mudou && !maoFechada && (
+                    <div className="flex gap-2 mt-4">
+                      <button onClick={() => { setItensEdit(itensDaOS(selecionada)); setItensSujos(false); setValorMecEdit(selecionada.valorMecanico ? moneyText(selecionada.valorMecanico) : ""); }}
+                        className="px-4 py-2.5 rounded-lg text-sm" style={{ border: `1px solid ${OS_COR.borda}`, color: OS_COR.suave }}>Desfazer</button>
+                      <button onClick={salvarItensDaOS} disabled={salvandoItens} className="flex-1 py-2.5 rounded-lg text-white text-sm font-semibold" style={{ background: "#F97316", opacity: salvandoItens ? 0.6 : 1 }}>
+                        {salvandoItens ? "Salvando..." : "Salvar OS"}
+                      </button>
+                    </div>
+                  )}
+                  <p style={{ fontSize: 12, color: "#9CA3AF", marginTop: 10 }}>
+                    {fechada
+                      ? `OS ${STATUS_LABEL[selecionada.status].toLowerCase()}: as peças não podem mais ser alteradas.${maoFechada ? "" : " A mão de obra ainda pode ser preenchida."}`
+                      : "As peças saem do estoque disponível ao entrar na OS e são baixadas quando a OS é concluída. Tirar uma peça devolve ao estoque."}
+                  </p>
                 </div>
               );
             })()}
-
-            {/* Valor do serviço do mecânico: fica no fim da OS e não entra no total do cliente */}
-            {selecionada.status !== "cancelled" && (
-              <div className="rounded-xl p-3 mb-4" style={{ background: "#F9FAFB", border: "1px solid #F3F4F6" }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "#374151", display: "block", marginBottom: 4 }}>Valor do serviço do mecânico{selecionada.mecanico ? ` (${selecionada.mecanico})` : ""}</label>
-                <div className="flex gap-2">
-                  <div className="flex items-center gap-1 flex-1" style={{ border: "1px solid #E5E7EB", borderRadius: 8, padding: "6px 10px", background: "white" }}>
-                    <span style={{ fontSize: 12, color: "#9CA3AF" }}>R$</span>
-                    <input value={valorMecEdit} inputMode="numeric" placeholder="0,00" onChange={e => setValorMecEdit(maskMoney(e.target.value))}
-                      style={{ border: "none", outline: "none", flex: 1, fontSize: 13 }} />
-                  </div>
-                  {(valorMecEdit === "" ? 0 : parseMoney(valorMecEdit)) !== selecionada.valorMecanico && (
-                    <button onClick={salvarMecanicoDaOS} className="px-4 rounded-lg text-sm text-white" style={{ background: "#1A1F2E" }}>Salvar</button>
-                  )}
-                </div>
-                <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 4 }}>Quanto a loja paga ao mecânico por esta OS. Não entra no total do cliente.</p>
-              </div>
-            )}
 
             <button onClick={() => imprimirOS(selecionada)} className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>
               <Printer size={14} /> Imprimir OS
@@ -535,16 +518,31 @@ export function Mecanicos() {
 
       {/* Modal nova OS */}
       {modalAberto && (() => {
-        const lbl: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: "#374151", display: "block", marginBottom: 6 };
-        const inp: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 10, padding: "10px 14px", fontSize: 14, background: "white" };
+        const lbl: React.CSSProperties = { fontSize: 13, color: OS_COR.suave, display: "block", marginBottom: 6 };
+        const inp: React.CSSProperties = { width: "100%", border: `1px solid ${OS_COR.borda}`, borderRadius: 8, padding: "9px 12px", fontSize: 14, background: "white", color: OS_COR.texto, outline: "none" };
+        const q = formOS.moto.trim().toLowerCase().replace(/[^a-z0-9 ]/g, "");
+        const motasEstoque = estoqueVeiculos.filter(v => {
+          if (!q) return true;
+          const alvo = `${nomeVeiculoEstoque(v)} ${v.placa ?? ""}`.toLowerCase();
+          return q.split(" ").filter(Boolean).every(w => alvo.includes(w) || alvo.replace(/[^a-z0-9]/g, "").includes(w));
+        }).slice(0, 12);
+        const escolherDoEstoque = (v: VeiculoEstoque) => {
+          setFormOS(f => {
+            // Moto do estoque: o cliente é a própria loja, se ela estiver cadastrada como cliente
+            const loja = clientes.filter(c => /milton/i.test(c.nome));
+            return { ...f, moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : f.km, clienteId: f.clienteId || (loja.length === 1 ? loja[0].id : "") };
+          });
+          setListaMotos(false);
+        };
+        const doEstoque = estoqueVeiculos.some(v => v.placa && v.placa === formOS.placa.replace(/[^A-Z0-9]/g, ""));
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.4)" }}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col" style={{ maxWidth: 820, maxHeight: "94vh" }}>
-            <div className="px-8 pt-7 pb-4" style={{ borderBottom: "1px solid #F3F4F6" }}>
-              <p style={{ fontSize: 19, fontWeight: 700, color: "#1A1F2E" }}>Nova Ordem de Serviço</p>
+          <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col" style={{ maxWidth: 860, maxHeight: "94vh" }}>
+            <div className="px-8 pt-6 pb-3">
+              <p style={{ fontSize: 20, fontWeight: 500, color: OS_COR.texto }}>Nova ordem de serviço</p>
             </div>
-            <div className="px-8 py-6 space-y-5 overflow-y-auto">
-              <div className="grid grid-cols-2 gap-4">
+            <div className="px-8 pb-6 space-y-5 overflow-y-auto">
+              <div className="grid grid-cols-4 gap-3">
                 <div>
                   <label style={lbl}>Cliente *</label>
                   <select value={formOS.clienteId} onChange={e => setFormOS(f => ({ ...f, clienteId: e.target.value }))} style={inp}>
@@ -559,19 +557,37 @@ export function Mecanicos() {
                     {mecanicos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
                   </select>
                 </div>
-              </div>
-              <div className="grid gap-4" style={{ gridTemplateColumns: "2fr 1fr 1fr 1.2fr" }}>
-                <div>
-                  <label style={lbl}>Moto *</label>
-                  <input value={formOS.moto} onChange={e => setFormOS(f => ({ ...f, moto: e.target.value }))} placeholder="Ex: Honda CG 160" style={inp} />
-                </div>
                 <div>
                   <label style={lbl}>Placa</label>
                   <input value={formOS.placa} onChange={e => setFormOS(f => ({ ...f, placa: e.target.value.toUpperCase() }))} style={{ ...inp, letterSpacing: 1 }} />
                 </div>
                 <div>
                   <label style={lbl}>Km</label>
-                  <input type="number" value={formOS.km} onChange={e => setFormOS(f => ({ ...f, km: e.target.value }))} style={inp} />
+                  <input type="number" value={formOS.km} onChange={e => setFormOS(f => ({ ...f, km: e.target.value }))} placeholder="—" style={inp} />
+                </div>
+              </div>
+              <div className="grid gap-3" style={{ gridTemplateColumns: "3fr 1fr" }}>
+                <div className="relative">
+                  <label style={lbl}>Moto * <span style={{ color: "#9CA3AF" }}>— digite ou escolha do estoque da loja</span></label>
+                  <input value={formOS.moto} onChange={e => { setFormOS(f => ({ ...f, moto: e.target.value })); setListaMotos(true); }}
+                    onFocus={() => setListaMotos(true)} onBlur={() => setTimeout(() => setListaMotos(false), 150)}
+                    placeholder="Ex: Honda CG 160, ou a placa de uma moto do estoque" style={inp} />
+                  {listaMotos && motasEstoque.length > 0 && (
+                    <div className="absolute z-20 left-0 right-0 bg-white rounded-xl overflow-y-auto" style={{ top: "100%", marginTop: 4, maxHeight: 280, border: `1px solid ${OS_COR.linha}`, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
+                      <p style={{ fontSize: 11, color: "#9CA3AF", padding: "8px 12px 4px", textTransform: "uppercase", fontWeight: 600 }}>Estoque da loja (AutoGestão)</p>
+                      {motasEstoque.map(v => (
+                        <button key={v.id} onMouseDown={e => e.preventDefault()} onClick={() => escolherDoEstoque(v)}
+                          className="w-full flex justify-between items-center gap-3 px-3 py-2 text-left hover:bg-blue-50" style={{ fontSize: 14, borderBottom: "1px solid #F3F4F6" }}>
+                          <span>{nomeVeiculoEstoque(v)}</span>
+                          <span className="flex items-center gap-2" style={{ fontSize: 12, color: OS_COR.suave, whiteSpace: "nowrap" }}>
+                            {v.placa ?? "sem placa"}
+                            {v.situacao === "reserved" && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#FEF3C7", color: "#B45309" }}>reservada</span>}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {doEstoque && <p style={{ fontSize: 12, color: OS_COR.azul, marginTop: 4 }}>Moto do estoque: quando a OS for concluída, as peças e a mão de obra entram como gasto dela no AutoGestão.</p>}
                 </div>
                 <div>
                   <label style={lbl}>Previsão</label>
@@ -580,24 +596,14 @@ export function Mecanicos() {
               </div>
               <div>
                 <label style={lbl}>Relato do cliente</label>
-                <textarea value={formOS.relato} onChange={e => setFormOS(f => ({ ...f, relato: e.target.value }))} rows={3} style={inp} />
+                <textarea value={formOS.relato} onChange={e => setFormOS(f => ({ ...f, relato: e.target.value }))} rows={2} style={inp} />
               </div>
 
-              <OSItensEditor itens={itensNovos} onChange={setItensNovos} pecas={pecasEstoque} catalogo={catalogo} />
-
-              {/* Valor do serviço do mecânico (fim da OS; não entra no total do cliente) */}
-              <div className="rounded-xl p-4" style={{ background: "#F9FAFB", border: "1px solid #F3F4F6" }}>
-                <label style={lbl}>Valor do serviço do mecânico</label>
-                <div className="flex items-center gap-2" style={{ ...inp, maxWidth: 260 }}>
-                  <span style={{ fontSize: 13, color: "#9CA3AF" }}>R$</span>
-                  <input value={valorMecNovo} inputMode="numeric" placeholder="0,00" onChange={e => setValorMecNovo(maskMoney(e.target.value))}
-                    style={{ border: "none", outline: "none", flex: 1, fontSize: 14 }} />
-                </div>
-                <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 6 }}>Quanto a loja paga ao mecânico por esta OS. Pode ficar vazio e ser informado depois, na própria OS.</p>
-              </div>
+              <OSItensEditor itens={itensNovos} onChange={setItensNovos} pecas={pecasEstoque}
+                maoDeObra={valorMecNovo} onMaoDeObra={setValorMecNovo} mecanico={mecanicos.find(m => m.id === formOS.mecanicoId)?.nome} />
             </div>
-            <div className="flex gap-3 px-8 py-5" style={{ borderTop: "1px solid #F3F4F6" }}>
-              <button onClick={() => setModalAberto(false)} className="flex-1 py-3 rounded-xl text-sm" style={{ border: "1px solid #E5E7EB", color: "#6B7280" }}>Cancelar</button>
+            <div className="flex gap-3 px-8 py-4" style={{ borderTop: `1px solid ${OS_COR.linha}` }}>
+              <button onClick={() => setModalAberto(false)} className="flex-1 py-3 rounded-xl text-sm" style={{ border: `1px solid ${OS_COR.borda}`, color: OS_COR.suave }}>Cancelar</button>
               <button onClick={salvarOS} disabled={salvando} className="flex-1 py-3 rounded-xl text-white text-sm font-semibold" style={{ background: "#F97316", opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? "Salvando..." : "Criar OS"}
               </button>
