@@ -300,16 +300,18 @@ export async function excluirMecanico(id: string): Promise<void> {
     throw error;
   }
 }
-/** Moto/carro do estoque do AutoGestão (enviado pelo AutoGestão a cada 10 minutos) */
+/** Moto/carro do AutoGestão (no estoque ou vendido) (enviado pelo AutoGestão a cada 10 minutos) */
 export interface VeiculoEstoque {
   id: string; tipo: string; marca: string; modelo: string; versao: string | null; ano: number | null;
   cor: string | null; placa: string | null; km: number | null; situacao: string | null;
+  /** Moto vendida: comprador */
+  cliente?: string | null;
 }
 
 export async function fetchEstoqueAutogestao(companyId: string): Promise<VeiculoEstoque[]> {
   const { data, error } = await supabase
     .from("autogestao_estoque")
-    .select("id, tipo, marca, modelo, versao, ano, cor, placa, km, situacao")
+    .select("*")
     .eq("company_id", companyId)
     .order("marca").order("modelo");
   if (error) throw error;

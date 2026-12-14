@@ -557,38 +557,45 @@ export function Mecanicos() {
           const alvo = semAcento(`${nomeVeiculoEstoque(v)} ${v.placa ?? ""}`);
           const junto = alvo.replace(/[^a-z0-9]/g, "");
           return q.split(/\s+/).every(w => alvo.includes(w) || junto.includes(w));
-        }).slice(0, 12);
+        }).sort((a, b) => Number(a.situacao === "sold") - Number(b.situacao === "sold")).slice(0, 15);
         const escolherDoEstoque = (v: VeiculoEstoque) => {
           setFormOS(f => {
-            // Moto do estoque: o cliente é a própria loja, se ela estiver cadastrada como cliente
-            const loja = clientes.filter(c => /milton/i.test(c.nome));
-            return { ...f, moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : f.km, clienteId: f.clienteId || (loja.length === 1 ? loja[0].id : "") };
+            // Vendida: o cliente é o comprador (se já estiver cadastrado aqui). No estoque: a própria loja.
+            const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+            const sugeridos = v.situacao === "sold"
+              ? (v.cliente ? clientes.filter(c => norm(c.nome) === norm(v.cliente!)) : [])
+              : clientes.filter(c => /milton/i.test(c.nome));
+            return { ...f, moto: nomeVeiculoEstoque(v), placa: v.placa ?? "", km: v.km != null ? String(v.km) : f.km, clienteId: f.clienteId || (sugeridos.length === 1 ? sugeridos[0].id : "") };
           });
           setListaMotos(null);
         };
         const listaEstoque = listaMotos && (
           <div className="absolute z-20 left-0 bg-white rounded-xl overflow-y-auto" style={{ top: "100%", marginTop: 4, maxHeight: 280, minWidth: "100%", width: 520, border: `1px solid ${OS_COR.linha}`, boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
-            <p style={{ fontSize: 11, color: "#9CA3AF", padding: "8px 12px 4px", textTransform: "uppercase", fontWeight: 600 }}>Estoque da loja (AutoGestão)</p>
+            <p style={{ fontSize: 11, color: "#9CA3AF", padding: "8px 12px 4px", textTransform: "uppercase", fontWeight: 600 }}>Motos da loja (AutoGestão) — no estoque e vendidas</p>
             {motasEstoque.map(v => (
               <button key={v.id} onMouseDown={e => e.preventDefault()} onClick={() => escolherDoEstoque(v)}
                 className="w-full flex justify-between items-center gap-3 px-3 py-2 text-left hover:bg-blue-50" style={{ fontSize: 14, borderBottom: "1px solid #F3F4F6" }}>
-                <span>{nomeVeiculoEstoque(v)}</span>
+                <span>
+                  {nomeVeiculoEstoque(v)}
+                  {v.situacao === "sold" && v.cliente && <span style={{ display: "block", fontSize: 12, color: OS_COR.suave }}>Comprador: {v.cliente}</span>}
+                </span>
                 <span className="flex items-center gap-2" style={{ fontSize: 12, color: OS_COR.suave, whiteSpace: "nowrap" }}>
                   {v.placa ?? "sem placa"}
                   {v.situacao === "reserved" && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#FEF3C7", color: "#B45309" }}>reservada</span>}
+                  {v.situacao === "sold" && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#E5E7EB", color: "#374151" }}>vendida</span>}
                 </span>
               </button>
             ))}
             {motasEstoque.length === 0 && (
               <p style={{ fontSize: 13, color: "#9CA3AF", padding: "6px 12px 10px" }}>
                 {estoqueVeiculos.length === 0
-                  ? "O estoque do AutoGestão ainda não chegou aqui. Ele é atualizado a cada 10 minutos."
-                  : "Nenhuma moto do estoque com esse nome ou placa. Se for moto de cliente, é só continuar digitando."}
+                  ? "As motos do AutoGestão ainda não chegaram aqui. A lista é atualizada a cada 10 minutos."
+                  : "Nenhuma moto da loja com esse nome ou placa. Se for moto de cliente de fora, é só continuar digitando."}
               </p>
             )}
           </div>
         );
-        const doEstoque = estoqueVeiculos.some(v => v.placa && v.placa === soPlaca(formOS.placa));
+        const doEstoque = formOS.placa ? estoqueVeiculos.find(v => v.placa && v.placa === soPlaca(formOS.placa)) : undefined;
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.4)" }}>
           <div className="bg-white rounded-2xl shadow-2xl w-full flex flex-col" style={{ maxWidth: 860, maxHeight: "94vh" }}>
@@ -637,7 +644,11 @@ export function Mecanicos() {
                     onFocus={() => setListaMotos("moto")} onBlur={() => setTimeout(() => setListaMotos(null), 150)}
                     placeholder="Ex: Honda CG 160, ou a placa de uma moto do estoque" style={inp} />
                   {listaMotos === "moto" && listaEstoque}
-                  {doEstoque && <p style={{ fontSize: 12, color: OS_COR.azul, marginTop: 4 }}>Moto do estoque: quando a OS for concluída, as peças e a mão de obra entram como gasto dela no AutoGestão.</p>}
+                  {doEstoque && <p style={{ fontSize: 12, color: OS_COR.azul, marginTop: 4 }}>
+                    {doEstoque.situacao === "sold"
+                      ? `Moto vendida${doEstoque.cliente ? ` para ${doEstoque.cliente}` : ""}.${formOS.clienteId ? "" : " Escolha o comprador no campo Cliente (cadastre-o em Clientes se ainda não estiver aqui)."}`
+                      : "Moto do estoque: quando a OS for concluída, as peças e a mão de obra entram como gasto dela no AutoGestão."}
+                  </p>}
                 </div>
                 <div>
                   <label style={lbl}>Previsão</label>
