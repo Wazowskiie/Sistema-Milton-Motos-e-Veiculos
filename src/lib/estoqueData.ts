@@ -11,6 +11,7 @@ export interface PecaEstoque {
   margem: number;
   qtd: number;
   min: number;
+  codigos: string[];
 }
 
 /**
@@ -22,7 +23,7 @@ export interface PecaEstoque {
 export async function fetchPecasEstoque(companyId: string): Promise<PecaEstoque[]> {
   const { data: products, error: prodErr } = await supabase
     .from("products")
-    .select("id, sku, name, price, current_cost, min_stock, category:categories(name), brand:brands(name)")
+    .select("id, sku, name, price, current_cost, min_stock, category:categories(name), brand:brands(name), product_barcodes(code)")
     .eq("company_id", companyId)
     .eq("is_active", true)
     .is("deleted_at", null);
@@ -57,6 +58,7 @@ export async function fetchPecasEstoque(companyId: string): Promise<PecaEstoque[
       margem,
       qtd: stockByProduct.get(p.id) ?? 0,
       min: p.min_stock ?? 0,
+      codigos: (p.product_barcodes ?? []).map((c: any) => c.code),
     };
   });
 }

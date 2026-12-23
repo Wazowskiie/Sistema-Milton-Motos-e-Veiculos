@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { buscarPorCodigoBarras, ehGtin, tipoCodigo } from "./codigoBarras";
 
 export interface Categoria { id: string; name: string; }
 export interface Marca { id: string; name: string; }
@@ -36,16 +37,22 @@ export async function fetchUnidades(companyId: string): Promise<Unidade[]> {
   return data ?? [];
 }
 
-/** Gera um SKU simples e único: prefixo (3 letras do nome) + sequência. */
-export async function gerarProximoSku(companyId: string, nome: string): Promise<string> {
+/** Gera um SKU simples e único: prefixo (3 letras do nome) + sequência.
+ *  `reservados` são SKUs já sugeridos e ainda não salvos (outros itens da mesma nota). */
+export async function gerarProximoSku(companyId: string, nome: string, reservados: string[] = []): Promise<string> {
   const prefixo = nome.replace(/[^A-Za-zÀ-ú]/g, "").slice(0, 3).toUpperCase().padEnd(3, "X");
-  const { count, error } = await supabase
+  const { data, error } = await supabase
     .from("products")
-    .select("id", { count: "exact", head: true })
+    .select("sku")
     .eq("company_id", companyId)
-    .ilike("sku", `${prefixo}-%`);
+    .ilike("sku", `${prefixo}-%`)
+    .order("sku", { ascending: false });
   if (error) throw error;
-  const proximo = (count ?? 0) + 1;
+  // Usa o maior número existente (contar repetia SKU quando uma peça era excluída).
+  const numeros = [...(data ?? []).map(p => p.sku as string), ...reservados]
+    .map(sku => sku.toUpperCase().startsWith(`${prefixo}-`) ? Number(sku.slice(prefixo.length + 1)) : NaN)
+    .filter(Number.isInteger);
+  const proximo = Math.max(0, ...numeros) + 1;
   return `${prefixo}-${String(proximo).padStart(4, "0")}`;
 }
 
@@ -65,6 +72,7 @@ export interface NovaPeca {
   modelosCompativeis?: string[]; // ids de vehicle_versions
   fornecedorId?: string | null;
   notaFiscal?: string;
+  codigoBarras?: string;
   dataEntrada?: string; // yyyy-mm-dd
 }
 
@@ -77,6 +85,13 @@ export interface NovaPeca {
  *   igual antes.
  */
 export async function criarPeca(p: NovaPeca): Promise<{ id: string }> {
+  const codigo = p.codigoBarras?.trim() || null;
+  if (codigo) {
+    if (codigo.length < 4 || codigo.length > 48) throw new Error("Código de barras inválido.");
+    const dono = await buscarPorCodigoBarras(p.companyId, codigo);
+    if (dono) throw new Error(`Esse código de barras já é da peça ${dono.nome} (${dono.sku}).`);
+  }
+
   const { data: created, error: insertErr } = await supabase
     .from("products")
     .insert({
@@ -89,11 +104,19 @@ export async function criarPeca(p: NovaPeca): Promise<{ id: string }> {
       current_cost: p.precoEntrada,
       price: p.precoVenda,
       min_stock: p.estoqueMinimo,
+      gtin: codigo && ehGtin(codigo) ? codigo : null,
     })
     .select("id")
     .single();
 
   if (insertErr) throw insertErr;
+
+  if (codigo) {
+    const { error: codErr } = await supabase.from("product_barcodes").insert({
+      company_id: p.companyId, product_id: created.id, code: codigo, code_type: tipoCodigo(codigo), is_primary: true,
+    });
+    if (codErr) throw codErr;
+  }
 
   if (p.modelosCompativeis && p.modelosCompativeis.length > 0) {
     const { error: compatErr } = await supabase.from("product_vehicle_compatibility").insert(

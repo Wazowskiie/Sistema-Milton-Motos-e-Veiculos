@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { variantesCodigo } from "./codigoBarras";
 
 export interface ProdutoBusca {
   id: string;
@@ -6,6 +7,8 @@ export interface ProdutoBusca {
   nome: string;
   preco: number;
   estoque: number;
+  /** O termo buscado é exatamente o SKU ou o código de barras desta peça. */
+  codigoExato: boolean;
 }
 
 export interface PaymentMethod {
@@ -29,14 +32,23 @@ export interface CashRegister {
   name: string;
 }
 
-/** Busca produtos por nome/SKU já com saldo de estoque, para o PDV. */
+/** Busca produtos por nome/SKU/código de barras já com saldo de estoque, para o PDV. */
 export async function searchProdutos(companyId: string, branchId: string, term: string): Promise<ProdutoBusca[]> {
+  let donos: string[] = [];
+  if (/^\d{8,14}$/.test(term.trim())) {
+    const { data: codigos, error: codErr } = await supabase
+      .from("product_barcodes").select("product_id")
+      .eq("company_id", companyId).in("code", variantesCodigo(term.trim()));
+    if (codErr) throw codErr;
+    donos = (codigos ?? []).map((c) => c.product_id);
+  }
+
   const { data: products, error } = await supabase
     .from("products")
     .select("id, sku, name, price")
     .eq("company_id", companyId)
     .is("deleted_at", null)
-    .or(`name.ilike.%${term}%,sku.ilike.%${term}%`)
+    .or(`name.ilike.%${term}%,sku.ilike.%${term}%${donos.length ? `,id.in.(${donos.join(",")})` : ""}`)
     .limit(15);
 
   if (error) throw error;
@@ -61,6 +73,7 @@ export async function searchProdutos(companyId: string, branchId: string, term: 
     nome: p.name,
     preco: Number(p.price),
     estoque: stockByProduct.get(p.id) ?? 0,
+    codigoExato: donos.includes(p.id) || p.sku.toUpperCase() === term.trim().toUpperCase(),
   }));
 }
 

@@ -5,9 +5,10 @@ import { useAuth } from "../../lib/AuthContext";
 import { fetchCategorias, fetchUnidades, gerarProximoSku, type Categoria, type Unidade } from "../../lib/cadastroPecaData";
 import { fetchDefaultWarehouse } from "../../lib/salesData";
 import {
-  parseNfeXml, encontrarOuCriarFornecedor, buscarProdutoSimilar, importarNota,
+  parseNfeXml, buscarProdutoSimilar, importarNota,
   type DadosNFe, type ItemNFe, type ProdutoEncontrado,
 } from "../../lib/nfeImportData";
+import { buscarPorCodigoBarras } from "../../lib/codigoBarras";
 
 type Step = "upload" | "revisao" | "sucesso";
 
@@ -43,10 +44,14 @@ export function ImportacaoNF() {
       const texto = await file.text();
       const dados = parseNfeXml(texto);
 
-      const itensComSugestao = await Promise.all(dados.itens.map(async (it) => {
-        const sku = membership ? await gerarProximoSku(membership.companyId, it.descricao) : "";
-        return { ...it, categoryId: categorias[0]?.id ?? "", skuNovo: sku };
-      }));
+      // Um de cada vez: cada item precisa saber os SKUs já sugeridos para os anteriores.
+      const itensComSugestao: ItemNFe[] = [];
+      for (const it of dados.itens) {
+        const sku = membership
+          ? await gerarProximoSku(membership.companyId, it.descricao, itensComSugestao.map(x => x.skuNovo))
+          : "";
+        itensComSugestao.push({ ...it, categoryId: categorias[0]?.id ?? "", skuNovo: sku });
+      }
       setNota({ ...dados, itens: itensComSugestao });
 
       if (membership) {
@@ -54,6 +59,7 @@ export function ImportacaoNF() {
         const mapa: Record<number, ProdutoEncontrado[]> = {};
         itensComSugestao.forEach((it, i) => { mapa[it.numero] = buscas[i]; });
         setSugestoes(mapa);
+        await Promise.all(itensComSugestao.map(it => vincularPeloCodigo(it.numero, it.codigoBarras)));
       }
 
       setStep("revisao");
@@ -68,6 +74,26 @@ export function ImportacaoNF() {
     setNota(prev => prev ? { ...prev, itens: prev.itens.map(it => it.numero === numero ? { ...it, ...patch } : it) } : prev);
   }
 
+  /** Se o código de barras já é de uma peça cadastrada, vincula o item a ela. */
+  async function vincularPeloCodigo(numero: number, codigo: string) {
+    if (!membership || !codigo.trim()) return;
+    try {
+      const peca = await buscarPorCodigoBarras(membership.companyId, codigo);
+      if (!peca) return;
+      setSugestoes(prev => ({ ...prev, [numero]: [peca, ...(prev[numero] ?? []).filter(p => p.id !== peca.id)] }));
+      atualizarItem(numero, { produtoExistenteId: peca.id });
+    } catch (e: any) {
+      toast.error("Erro ao procurar o código de barras", { description: e.message });
+    }
+  }
+
+  /** O leitor manda Enter no fim: pula para o próximo item ainda sem código. */
+  function irParaProximoCodigo(atual: HTMLInputElement) {
+    const campos = Array.from(document.querySelectorAll<HTMLInputElement>("input[data-codigo-barras]"));
+    const proximo = campos.slice(campos.indexOf(atual) + 1).find(c => !c.value);
+    if (proximo) proximo.focus(); else atual.blur();
+  }
+
   async function confirmarImportacao() {
     if (!nota || !membership?.branchId || !warehouseId) return;
     const unidadePadrao = unidades.find(u => u.code === "UN")?.id ?? unidades[0]?.id;
@@ -75,10 +101,9 @@ export function ImportacaoNF() {
 
     setImportando(true);
     try {
-      const supplierId = await encontrarOuCriarFornecedor(membership.companyId, nota.emitenteCnpj, nota.emitenteNome);
       await importarNota({
         companyId: membership.companyId, branchId: membership.branchId, warehouseId,
-        nota, supplierId, unitId: unidadePadrao,
+        nota, unitId: unidadePadrao,
       });
       setStep("sucesso");
     } catch (e: any) {
@@ -141,11 +166,11 @@ export function ImportacaoNF() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl overflow-hidden" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+        <div className="bg-white rounded-xl overflow-x-auto" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
           <table className="w-full">
             <thead>
               <tr style={{ background: "#F9FAFB", borderBottom: "1px solid #E5E7EB" }}>
-                {["Descrição", "NCM", "Qtd", "Vlr. Entrada", "Vincular a produto existente?", "Categoria (se novo)", "SKU (se novo)", "Venda"].map(h => (
+                {["Descrição", "NCM", "Código de barras", "Qtd", "Vlr. Entrada", "Vincular a produto existente?", "Categoria (se novo)", "SKU (se novo)", "Venda"].map(h => (
                   <th key={h} className="px-3 py-3 text-left" style={{ fontSize: 10, color: "#9CA3AF", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>
                 ))}
               </tr>
@@ -155,6 +180,13 @@ export function ImportacaoNF() {
                 <tr key={it.numero} style={{ borderBottom: "1px solid #F9FAFB" }}>
                   <td className="px-3 py-3" style={{ fontSize: 12, fontWeight: 500, color: "#1A1F2E", maxWidth: 180 }}>{it.descricao}</td>
                   <td className="px-3 py-3" style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "#6B7280" }}>{it.ncm}</td>
+                  <td className="px-3 py-3">
+                    <input data-codigo-barras value={it.codigoBarras} placeholder="Passe o leitor"
+                      onChange={e => atualizarItem(it.numero, { codigoBarras: e.target.value.trim() })}
+                      onBlur={e => vincularPeloCodigo(it.numero, e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") irParaProximoCodigo(e.currentTarget); }}
+                      style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, border: "1px solid #E5E7EB", borderRadius: 6, padding: "3px 6px", width: 120, color: "#374151" }} />
+                  </td>
                   <td className="px-3 py-3" style={{ fontSize: 13, fontWeight: 600, color: "#1A1F2E" }}>{it.quantidade}</td>
                   <td className="px-3 py-3" style={{ fontSize: 12, color: "#6B7280" }}>R$ {it.valorUnitario.toFixed(2)}</td>
                   <td className="px-3 py-3">

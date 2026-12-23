@@ -51,6 +51,7 @@ export function CadastroPeca() {
   const [modelos, setModelos] = useState<string[]>([]); // ids de vehicle_versions
   const [fornecedorId, setFornecedorId] = useState("");
   const [notaFiscal, setNotaFiscal] = useState("");
+  const [codigoBarras, setCodigoBarras] = useState("");
   const [dataEntrada, setDataEntrada] = useState("");
   const [margem, setMargem] = useState(80);
   const [vendaStr, setVendaStr] = useState("50.40");
@@ -183,6 +184,7 @@ export function CadastroPeca() {
         modelosCompativeis: modelos,
         fornecedorId: fornecedorId || null,
         notaFiscal: notaFiscal || undefined,
+        codigoBarras: codigoBarras || undefined,
         dataEntrada: dataEntrada || undefined,
       });
       toast.success(imprimir ? "Peça salva! Etiqueta enviada para impressão." : "Peça cadastrada com sucesso!", {
@@ -191,7 +193,7 @@ export function CadastroPeca() {
       if (imprimir && janelaEtiqueta) preencherEtiquetas(janelaEtiqueta, [{ sku: skuGen, nome: form.nome.trim(), preco: venda }]);
       // reset
       setForm({ nome: "", categoryId: categorias[0]?.id ?? "", brandId: marcas[0]?.id ?? "", unitId: unidades.find(u => u.code === "UN")?.id ?? "", qtdInicial: "", estoqueMin: "", entrada: "28" });
-      setModelos([]); setFornecedorId(""); setNotaFiscal(""); setDataEntrada("");
+      setModelos([]); setFornecedorId(""); setNotaFiscal(""); setCodigoBarras(""); setDataEntrada("");
       setFoto(null); setErrors({}); setTouched(new Set()); setMargem(80); setVendaStr("50.40");
     } catch (e: any) {
       janelaEtiqueta?.close();
@@ -245,6 +247,12 @@ export function CadastroPeca() {
                 onFocus={e => { if (!errors.nome) (e.target as HTMLInputElement).style.borderColor = "#F97316"; }}
                 onBlur={e => { (e.target as HTMLInputElement).style.borderColor = errors.nome ? "#EF4444" : "#E5E7EB"; setTouched(t => new Set([...t, "nome"])); }} />
               <FieldError field="nome" />
+            </div>
+
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>Código de Barras</label>
+              <input className="field-input" value={codigoBarras} onChange={e => setCodigoBarras(e.target.value.trim())}
+                placeholder="Clique aqui e passe o leitor (opcional)" style={{ fontFamily: "'IBM Plex Mono', monospace" }} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">

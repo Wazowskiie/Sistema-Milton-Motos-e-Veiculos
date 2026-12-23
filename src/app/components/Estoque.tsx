@@ -41,7 +41,8 @@ export function Estoque({ onNavigate }: { onNavigate?: (s: Screen) => void }) {
   const marcaOpts = ["Honda", "Yamaha", "Suzuki", "Kawasaki", "Outras"];
 
   const filtered = pecas.filter(p => {
-    const matchSearch = p.nome.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase());
+    const matchSearch = p.nome.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase())
+      || (search.trim().length >= 4 && p.codigos.some(c => c.includes(search.trim())));
     const matchCat = cats.length === 0 || cats.includes(p.cat);
     const matchMarca = marcas.length === 0 || marcas.includes(p.marca);
     return matchSearch && matchCat && matchMarca;

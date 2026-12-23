@@ -7,6 +7,7 @@ import {
   openCashSession, fetchDefaultWarehouse, finalizeSale,
   type ProdutoBusca, type PaymentMethod, type CashRegister, type OpenSession,
 } from "../../lib/salesData";
+import { pareceCodigo } from "../../lib/codigoBarras";
 
 interface CartItem { id: string; sku: string; nome: string; preco: number; qtd: number; estoque: number; }
 
@@ -100,6 +101,22 @@ export function PDV() {
     });
     setSearch("");
     toast.success(`${p.nome.split(" ").slice(0, 3).join(" ")} adicionado`, { duration: 1500 });
+  }
+
+  /** O leitor digita o código e manda Enter: a peça vai direto pro carrinho. */
+  async function lerCodigo(texto: string) {
+    const codigo = texto.trim();
+    if (!membership?.branchId || !pareceCodigo(codigo)) return;
+    setSearch(""); // libera o campo na hora para a próxima leitura
+    try {
+      const achados = await searchProdutos(membership.companyId, membership.branchId, codigo);
+      const peca = achados.find((p) => p.codigoExato);
+      if (!peca) toast.error("Código não cadastrado", { description: codigo });
+      else if (peca.estoque <= 0) toast.error("Peça sem estoque", { description: peca.nome });
+      else addItem(peca);
+    } catch (e: any) {
+      toast.error("Erro na busca", { description: e.message });
+    }
   }
 
   function removeItem(id: string) {
@@ -342,7 +359,8 @@ export function PDV() {
             <p style={{ fontSize: 15, fontWeight: 600, color: "#1A1F2E", marginBottom: 10 }}>Adicionar Produto</p>
             <div className="flex items-center gap-2 rounded-xl px-3 py-2.5" style={{ background: "#F9FAFB", border: "1px solid #E5E7EB" }}>
               <Search size={15} style={{ color: "#9CA3AF" }} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nome ou SKU..." autoFocus
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nome, SKU ou código de barras..." autoFocus
+                onKeyDown={e => { if (e.key === "Enter") lerCodigo(e.currentTarget.value); }}
                 style={{ background: "none", border: "none", outline: "none", fontSize: 13, color: "#374151", flex: 1 }} />
               <ScanBarcode size={15} style={{ color: "#9CA3AF" }} />
             </div>
