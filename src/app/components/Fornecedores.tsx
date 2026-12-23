@@ -246,7 +246,7 @@ export function Fornecedores() {
           {carregandoHist ? (
             <p style={{ fontSize: 12, color: "#9CA3AF" }}>Carregando...</p>
           ) : historico.length === 0 ? (
-            <p style={{ fontSize: 12, color: "#9CA3AF" }}>Nenhuma compra registrada ainda. (A tela de Importar NF-e ainda não está ligada — é o que alimentaria isso.)</p>
+            <p style={{ fontSize: 12, color: "#9CA3AF" }}>Nenhuma compra registrada ainda. Elas aparecem aqui quando você importa uma NF-e.</p>
           ) : (
             <div className="space-y-2">
               {historico.map((h, i) => (
